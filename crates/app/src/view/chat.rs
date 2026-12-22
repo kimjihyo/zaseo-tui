@@ -13,7 +13,7 @@ use zaseo_paseo::{AgentStatus, Item, PermissionDetail};
 
 use super::markdown::{self, PictureLine, Rendered};
 use super::shimmer::shimmer;
-use super::text::{cut, input_rows, printable, span, spread, truncate, wrap};
+use super::text::{count, cut, input_rows, printable, span, spread, truncate, wrap};
 use super::{draw_pane, picture, theme, timeline};
 use crate::state::app::{App, Hit, HitTarget};
 use crate::state::chats::ChatId;
@@ -635,6 +635,13 @@ fn draw_settings(app: &App, frame: &mut Frame, area: Rect, chat: &ChatId) {
         ChatId::Agent(id) => app.chats.agent(id),
         ChatId::New { .. } => None,
     };
+    let background = agent
+        .map(|agent| agent.background_work.running())
+        .filter(|tasks| *tasks > 0)
+        .map(|tasks| {
+            let tasks = count(tasks, "background task");
+            span(format!("◌ {tasks} "), theme::MUTED)
+        });
     let context = agent
         .and_then(|agent| agent.last_usage)
         .and_then(|usage| usage.context_percent())
@@ -646,6 +653,10 @@ fn draw_settings(app: &App, frame: &mut Frame, area: Rect, chat: &ChatId) {
             };
             span(format!("{percent}% context "), color)
         });
-    let line = spread(left, context.into_iter().collect(), usize::from(area.width));
+    let line = spread(
+        left,
+        background.into_iter().chain(context).collect(),
+        usize::from(area.width),
+    );
     frame.render_widget(line, area);
 }

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use ratatui::layout::Rect;
 use zaseo_editor::Command as EditorCommand;
+use zaseo_paseo::{Workspace, WorkspaceStatus};
 
 use super::chats::{ChatId, Chats};
 use super::event::{Event, LoadedPicture, Timer};
@@ -215,7 +216,10 @@ impl App {
             return false;
         }
         let areas = self.areas();
-        let is_in_list = areas.workspaces.is_some() && self.workspaces.is_any_running();
+        let is_in_list = areas.workspaces.is_some() && {
+            let mut workspaces = self.workspaces.all();
+            workspaces.any(|workspace| self.is_workspace_working(workspace))
+        };
         let active = self.workspaces.active();
         let is_in_chat = areas.chat.is_some()
             && active.is_some_and(|workspace| {
@@ -223,6 +227,13 @@ impl App {
                 tabs.any(|chat| self.chats.is_working(&chat))
             });
         is_in_list || is_in_chat
+    }
+
+    /// Whether an agent works there. The daemon also calls a workspace running
+    /// for a task that an agent left in the background.
+    pub fn is_workspace_working(&self, workspace: &Workspace) -> bool {
+        workspace.status == WorkspaceStatus::Running
+            && !self.chats.is_only_background_work(&workspace.id)
     }
 
     fn say(&mut self, text: impl Into<String>) {

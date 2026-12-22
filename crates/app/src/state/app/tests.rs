@@ -820,6 +820,29 @@ fn the_app_wakes_up_for_the_light_only_while_an_agent_works() {
 }
 
 #[test]
+fn a_task_left_in_the_background_is_not_work() {
+    let mut driver = Driver::connected();
+    let workspace = json!({
+        "id": "alpha", "projectId": "project", "workspaceDirectory": "/alpha",
+        "status": "running",
+    });
+    let workspace: Workspace = serde_json::from_value(workspace).unwrap();
+    driver.agent(json!({"backgroundWork": {"count": 1}}));
+    let changed = PaseoEvent::WorkspaceChanged(Box::new(workspace.clone()));
+    driver.send(Event::Paseo(changed));
+    assert!(!driver.app.is_workspace_working(&workspace));
+    assert_eq!(shimmer_count(&driver.effects), 0);
+
+    driver.agent(json!({"status": "running", "backgroundWork": {"count": 1}}));
+    assert!(driver.app.is_workspace_working(&workspace));
+    assert_eq!(shimmer_count(&driver.effects), 1);
+
+    // Something else than its chats works there, like an agent in a terminal.
+    driver.agent(json!({"backgroundWork": {"count": 1, "runningCount": 0}}));
+    assert!(driver.app.is_workspace_working(&workspace));
+}
+
+#[test]
 fn everything_in_an_input_is_selected_copied_and_replaced() {
     for open in [
         "ctrl-cmd-i",

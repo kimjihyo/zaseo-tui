@@ -318,6 +318,16 @@ impl Chats {
         self.is_running(chat) && !is_waiting
     }
 
+    /// Whether all that goes on in a workspace are tasks its agents left
+    /// running after their turns.
+    pub fn is_only_background_work(&self, workspace_id: &str) -> bool {
+        let agents = self.in_workspace(workspace_id);
+        !agents.iter().any(|agent| agent.is_running())
+            && agents
+                .iter()
+                .any(|agent| agent.background_work.running() > 0)
+    }
+
     /// Starts a chat. Its first message waits until the daemon created it.
     pub fn start(
         &mut self,

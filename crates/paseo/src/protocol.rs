@@ -126,6 +126,21 @@ impl Usage {
     }
 }
 
+/// Tasks an agent started that go on after its turn, like a server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundWork {
+    count: usize,
+    #[serde(default)]
+    running_count: Option<usize>,
+}
+
+impl BackgroundWork {
+    pub fn running(self) -> usize {
+        self.running_count.unwrap_or(self.count)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionBehavior {
@@ -223,6 +238,8 @@ pub struct Agent {
     #[serde(default)]
     pub status: AgentStatus,
     #[serde(default)]
+    pub background_work: BackgroundWork,
+    #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
     pub created_at: String,
@@ -245,10 +262,7 @@ impl Agent {
     }
 
     pub fn is_running(&self) -> bool {
-        matches!(
-            self.status,
-            AgentStatus::Running | AgentStatus::Initializing
-        )
+        self.status == AgentStatus::Running
     }
 }
 
