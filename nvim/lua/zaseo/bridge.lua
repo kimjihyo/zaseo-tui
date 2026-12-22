@@ -83,9 +83,35 @@ function M.refresh()
   require("zaseo.signs").refresh()
 end
 
-function M.save_all()
-  vim.cmd("silent! wall")
+function M.go_to(position)
+  leave_other_modes()
+  vim.cmd("normal! m'")
+  local line = math.min(position.line, vim.api.nvim_buf_line_count(0))
+  vim.api.nvim_win_set_cursor(0, { line, math.max(position.column - 1, 0) })
+  vim.cmd("normal! zvzz")
 end
+
+function M.save_as(path)
+  vim.cmd("silent keepalt saveas " .. vim.fn.fnameescape(path))
+  vim.bo.buflisted = true
+end
+
+function M.list_places(kind, query)
+  require("zaseo.places").list(kind, query, function(places)
+    notify("places", { kind = kind, query = query, places = places })
+  end)
+end
+
+-- Shows a problem in the app, where it doesn't wait for a key.
+function M.complain(message)
+  notify("failed", { message = message })
+end
+
+function M.ask_for_name()
+  notify("unnamed")
+end
+
+M.relative = relative
 
 local function report_active_file()
   local name = vim.api.nvim_buf_get_name(0)

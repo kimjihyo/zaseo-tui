@@ -46,21 +46,77 @@ function M.show(is_preview, show)
   end
 end
 
-function M.close_current()
-  local buffer = vim.api.nvim_get_current_buf()
-  if vim.bo[buffer].modified then
-    vim.notify("Save or undo the changes first", vim.log.levels.WARN)
+-- Files that were closed, the last one at the end.
+local closed = {}
+
+local function remember(buffer)
+  local name = vim.api.nvim_buf_get_name(buffer)
+  if name == "" or vim.bo[buffer].buftype ~= "" or vim.b[buffer].zaseo_preview then
     return
   end
-  local buffers = require("zaseo.tabline").listed_buffers()
-  if #buffers > 1 then
-    vim.cmd.bprevious()
-  else
-    vim.cmd.enew()
+  closed[#closed + 1] = { name = name, cursor = vim.api.nvim_buf_get_mark(buffer, '"') }
+end
+
+local SAVE, DISCARD = 1, 2
+
+-- Whether the changes of a buffer are dealt with, so that it can close.
+local function settle_changes(buffer)
+  if not vim.bo[buffer].modified or vim.bo[buffer].buftype ~= "" then
+    return true
   end
-  if vim.api.nvim_buf_is_valid(buffer) then
-    vim.api.nvim_buf_delete(buffer, {})
+  local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buffer), ":t")
+  local question = ("Save the changes to %s?"):format(name == "" and "the untitled file" or name)
+  local answer = vim.fn.confirm(question, "&Save\n&Discard\n&Cancel", SAVE)
+  if answer == SAVE and name == "" then
+    vim.api.nvim_set_current_buf(buffer)
+    require("zaseo.bridge").ask_for_name()
+    return false
+  elseif answer == SAVE then
+    vim.api.nvim_buf_call(buffer, function()
+      vim.cmd("silent write")
+    end)
   end
+  return answer == SAVE or answer == DISCARD
+end
+
+-- Says whether the buffer is closed.
+function M.close(buffer)
+  if not settle_changes(buffer) then
+    return false
+  end
+  if buffer == vim.api.nvim_get_current_buf() then
+    if #require("zaseo.tabline").listed_buffers() > 1 then
+      vim.cmd.bprevious()
+    else
+      vim.cmd.enew()
+    end
+  end
+  if vim.api.nvim_buf_is_valid(buffer) and buffer ~= vim.api.nvim_get_current_buf() then
+    remember(buffer)
+    vim.api.nvim_buf_delete(buffer, { force = true })
+  end
+  return true
+end
+
+function M.close_current()
+  M.close(vim.api.nvim_get_current_buf())
+end
+
+-- Opens the file closed last. Says whether there was one.
+function M.reopen()
+  local file = table.remove(closed)
+  while file and not vim.uv.fs_stat(file.name) do
+    file = table.remove(closed)
+  end
+  if not file then
+    return false
+  end
+  M.show(false, function()
+    vim.cmd.edit(vim.fn.fnameescape(file.name))
+  end)
+  local line = math.min(math.max(file.cursor[1], 1), vim.api.nvim_buf_line_count(0))
+  vim.api.nvim_win_set_cursor(0, { line, file.cursor[2] })
+  return true
 end
 
 function M.setup()

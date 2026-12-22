@@ -113,7 +113,9 @@ impl App {
                 last_line,
             } if is_shown => self.ask_for_comment(path, first_line, last_line),
             EditorEvent::NoSelection => self.complain("Open a file to comment on it"),
-            EditorEvent::Selection { .. } => {}
+            EditorEvent::Selection { .. }
+            | EditorEvent::Places { .. }
+            | EditorEvent::NameNeeded => {}
         }
     }
 

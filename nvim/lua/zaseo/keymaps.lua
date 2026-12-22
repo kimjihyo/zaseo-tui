@@ -40,3 +40,42 @@ end, { desc = "Next change" })
 map("n", "[c", function()
   require("zaseo.signs").jump(-1)
 end, { desc = "Previous change" })
+
+for number = 1, 9 do
+  map({ "n", "i", "x" }, ("<C-%d>"):format(number), function()
+    local buffer = require("zaseo.tabline").listed_buffers()[number]
+    if buffer then
+      vim.api.nvim_set_current_buf(buffer)
+    end
+  end, { desc = "Go to tab " .. number })
+end
+
+-- The arrows of macOS: a motion for normal and visual mode, and the insert
+-- mode key that does the same.
+for keys, motion in pairs({
+  ["D-Left"] = { "^", "<C-o>^" },
+  ["D-Right"] = { "$", "<End>" },
+  ["D-Up"] = { "gg", "<C-Home>" },
+  ["D-Down"] = { "G", "<C-End>" },
+  ["M-Left"] = { "b", "<C-Left>" },
+  ["M-Right"] = { "e", "<C-o>e<Right>" },
+}) do
+  map({ "n", "x" }, "<" .. keys .. ">", motion[1])
+  map("i", "<" .. keys .. ">", motion[2])
+  map("n", "<S-" .. keys .. ">", "v" .. motion[1])
+  map("x", "<S-" .. keys .. ">", motion[1])
+  map("i", "<S-" .. keys .. ">", "<C-o>v" .. motion[1])
+end
+map({ "i", "c" }, "<D-BS>", "<C-u>")
+map({ "i", "c" }, "<M-BS>", "<C-w>")
+map("i", "<D-Del>", "<C-o>D")
+map("i", "<M-Del>", "<C-o>de")
+map("c", "<D-Left>", "<Home>")
+map("c", "<D-Right>", "<End>")
+
+-- Without a mapping, Neovim types the names of cmd keys into the text.
+vim.on_key(function(key)
+  if vim.fn.keytrans(key):find("^<[SCMT%-]*D%-.+>$") then
+    return ""
+  end
+end)

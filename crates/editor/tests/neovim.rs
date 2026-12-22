@@ -1,5 +1,10 @@
 //! Drives a real Neovim with the bundled configuration.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 use std::path::Path;
 use std::time::Duration;
@@ -7,10 +12,10 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use zaseo_editor::{
     Command, CommentMark, DiffBuffer, DiffLine, Direction, Event, Grid, LineKind, Options,
-    Position, Session, install_config,
+    PlaceList, Position, Session, install_config,
 };
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+const TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Editor {
     session: Session,
@@ -103,6 +108,14 @@ impl Editor {
             _ => None,
         })
         .await
+    }
+
+    /// Runs a command written `@name`, or types keys.
+    fn press(&mut self, step: &'static str) {
+        match step.strip_prefix('@') {
+            Some(name) => self.session.run(Command::Run(name)),
+            None => self.session.input(step),
+        }
     }
 
     fn open(&mut self, path: &str, position: Option<Position>, is_preview: bool) {
@@ -285,4 +298,271 @@ async fn quitting_is_reported() {
     editor
         .next_matching(|event, _| matches!(event, Event::Exited).then_some(()))
         .await;
+}
+
+/// What keys and commands, as in `@save`, make of a file.
+const EDITS: &[(&str, &str, &[&str], &str)] = &[
+    (
+        "delete a line",
+        "a\nb\nc\n",
+        &["j", "@delete_line"],
+        "a\nc\n",
+    ),
+    (
+        "delete selected lines",
+        "a\nb\nc\n",
+        &["Vj", "@delete_line"],
+        "c\n",
+    ),
+    (
+        "delete while typing",
+        "a\nb\n",
+        &["i", "@delete_line", "x"],
+        "xb\n",
+    ),
+    (
+        "move down",
+        "a\nb\nc\n",
+        &["@move_line_down", "@move_line_down"],
+        "b\nc\na\n",
+    ),
+    (
+        "move up",
+        "a\nb\nc\n",
+        &["G", "@move_line_up", "x"],
+        "a\n\nb\n",
+    ),
+    (
+        "stop at the edge",
+        "a\nb\n",
+        &["@move_line_up", "x"],
+        "\nb\n",
+    ),
+    (
+        "move a selection",
+        "a\nb\nc\n",
+        &["Vj", "@move_line_down", "d"],
+        "c\n",
+    ),
+    (
+        "copy down",
+        "a\nb\n",
+        &["@copy_line_down", "Ax"],
+        "a\nax\nb\n",
+    ),
+    ("copy up", "a\nb\n", &["@copy_line_up", "Ax"], "ax\na\nb\n"),
+    (
+        "insert below",
+        "ab\nc\n",
+        &["i", "@insert_line_below", "x"],
+        "ab\nx\nc\n",
+    ),
+    (
+        "insert above",
+        "ab\nc\n",
+        &["@insert_line_above", "x"],
+        "x\nab\nc\n",
+    ),
+    ("indent", "ab\n", &["A", "@indent", "x"], "  abx\n"),
+    ("outdent", "  ab\n    c\n", &["Vj", "@outdent"], "ab\n  c\n"),
+    (
+        "undo while typing",
+        "ab\n",
+        &["A", "x", "@undo", "y"],
+        "aby\n",
+    ),
+    ("redo", "ab\n", &["x", "@undo", "@redo"], "b\n"),
+    (
+        "trim",
+        "a  \nb\t\n",
+        &["@trim_trailing_whitespace"],
+        "a\nb\n",
+    ),
+    ("bracket", "(a)\n", &["@go_to_bracket", "x"], "(a\n"),
+    ("select everything", "a\nb\n", &["@select_all", "cx"], "x\n"),
+    (
+        "select lines",
+        "a\nb\nc\n",
+        &["@select_line", "@select_line", "d"],
+        "c\n",
+    ),
+    (
+        "change the next occurrences",
+        "foo bar\nx foo\nfood\nfoo\n",
+        &[
+            "@add_next_occurrence",
+            "@add_next_occurrence",
+            "@add_next_occurrence",
+            "cy",
+        ],
+        "y bar\nx y\nyd\nfoo\n",
+    ),
+    (
+        "change every occurrence",
+        "a/b c\na/b\nA/b\n",
+        &["v2l", "@select_all_occurrences", "cy"],
+        "y c\ny\nA/b\n",
+    ),
+    (
+        "cursors below",
+        "a\nb\nc\n",
+        &["@add_cursor_below", "@add_cursor_below", "Ax"],
+        "ax\nbx\ncx\n",
+    ),
+    (
+        "find the next",
+        "a b\na c\n",
+        &["wv", "@find", "<CR>x"],
+        "a \na c\n",
+    ),
+    (
+        "find again",
+        "a\nb\na\na\n",
+        &["/a<CR>", "@find_next", "x"],
+        "a\nb\na\n\n",
+    ),
+    (
+        "find backwards",
+        "a\nb\na\na\n",
+        &["/a<CR>", "@find_previous", "x"],
+        "\nb\na\na\n",
+    ),
+    (
+        "replace",
+        "foo foo\nfoo\n",
+        &["@replace", "x<CR>ay"],
+        "x x\nx\n",
+    ),
+    ("shift selects", "abc\n", &["i<S-Right>", "cx"], "xc\n"),
+    (
+        "mac keys",
+        "one two\n",
+        &["A<M-BS>x<D-Left>y<D-Right>z"],
+        "yone xz\n",
+    ),
+    (
+        "select to the end",
+        "one two\n",
+        &["w<S-D-Right>d"],
+        "one \n",
+    ),
+    ("cmd keys type nothing", "a\n", &["A<D-y><D-k>b"], "ab\n"),
+];
+
+#[tokio::test]
+async fn commands_edit_in_every_mode() {
+    let mut editor = Editor::start(&[]);
+    let mut wrong = Vec::new();
+    for (index, (name, before, steps, after)) in EDITS.iter().enumerate() {
+        let file = format!("{index}.txt");
+        let path = editor.root().join(&file);
+        std::fs::write(&path, before).unwrap();
+        editor.open(&file, Some(Position { line: 1, column: 1 }), false);
+        editor.sees(&format!(" {file} ")).await;
+        for step in *steps {
+            editor.press(step);
+        }
+        editor.session.input("<Esc>");
+        editor.press("@save");
+        editor
+            .next_matching(|event, _| matches!(event, Event::Saved).then_some(()))
+            .await;
+        let result = std::fs::read_to_string(&path).unwrap();
+        if &result != after {
+            wrong.push(format!("{name}: {result:?} instead of {after:?}"));
+        }
+        editor.press("@close_tab");
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[tokio::test]
+async fn comments_toggle_in_the_files_language() {
+    let mut editor = Editor::start(&[("a.lua", "one\ntwo\n")]);
+    editor.open("a.lua", None, false);
+    editor.sees("two").await;
+    editor.press("Vj");
+    editor.press("@toggle_comment");
+    editor.sees("-- two").await;
+    editor.press("@toggle_comment");
+    editor.sees("-- one").await;
+    editor.press("k");
+}
+
+#[tokio::test]
+async fn closed_tabs_come_back() {
+    let mut editor = Editor::start(&[("a.txt", "aa\naaa\n"), ("b.txt", "bb\n")]);
+    editor.open("a.txt", Some(Position { line: 2, column: 1 }), false);
+    editor.open("b.txt", None, false);
+    editor.sees("bb").await;
+    editor.press("@last_used_tab");
+    editor.sees("aaa").await;
+    editor.press("@close_tab");
+    editor.no_longer_sees("aaa").await;
+    editor.press("@reopen_tab");
+    editor.sees("aaa").await;
+    assert_eq!(editor.selection().await, Some(("a.txt".into(), 2, 2)));
+    editor.press("@close_all_tabs");
+    editor.sees("untitled").await;
+}
+
+#[tokio::test]
+async fn closing_a_changed_file_asks_first() {
+    let mut editor = Editor::start(&[("a.txt", "aa\n"), ("b.txt", "bb\n")]);
+    editor.open("a.txt", None, false);
+    editor.sees("aa").await;
+    editor.press("Ax<Esc>");
+    editor.press("@close_tab");
+    editor.sees("Save the changes to a.txt?").await;
+    editor.press("c");
+    editor.no_longer_sees("Save the changes").await;
+    editor.sees("aax").await;
+    editor.press("@close_tab");
+    editor.sees("Save the changes").await;
+    editor.press("s");
+    editor.sees("untitled").await;
+    let saved = std::fs::read_to_string(editor.root().join("a.txt")).unwrap();
+    assert_eq!(saved, "aax\n");
+}
+
+#[tokio::test]
+async fn a_new_file_asks_for_its_name() {
+    let mut editor = Editor::start(&[]);
+    editor.sees("untitled").await;
+    editor.press("@new_file");
+    editor.press("ihello<Esc>");
+    editor.press("@save");
+    editor
+        .next_matching(|event, _| matches!(event, Event::NameNeeded).then_some(()))
+        .await;
+    editor.session.run(Command::SaveAs("new name.txt".into()));
+    editor
+        .next_matching(|event, _| matches!(event, Event::Saved).then_some(()))
+        .await;
+    editor.sees(" new name.txt ").await;
+    let saved = std::fs::read_to_string(editor.root().join("new name.txt")).unwrap();
+    assert_eq!(saved, "hello\n");
+}
+
+#[tokio::test]
+async fn problems_are_listed_with_their_place() {
+    let mut editor = Editor::start(&[("a.txt", "one\ntwo\n")]);
+    editor.open("a.txt", None, false);
+    editor.sees("two").await;
+    editor.press(
+        ":lua vim.diagnostic.set(vim.api.nvim_create_namespace('x'), 0, \
+         {{lnum=1,col=1,message='bad',severity=1}})<CR>",
+    );
+    editor.sees("bad").await;
+    editor.session.run(Command::List(PlaceList::Problems));
+    let places = editor
+        .next_matching(|event, _| match event {
+            Event::Places { places, .. } => Some(places.clone()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(places.len(), 1);
+    assert_eq!(places[0].name, "bad");
+    assert_eq!(places[0].path, "a.txt");
+    assert_eq!(places[0].position, Position { line: 2, column: 2 });
 }

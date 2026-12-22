@@ -64,6 +64,26 @@ pub struct CommentMark {
     pub text: String,
 }
 
+/// A list that Neovim knows and the app picks from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceList {
+    /// The symbols of the file shown.
+    Symbols,
+    /// The symbols of the project that match.
+    WorkspaceSymbols { query: String },
+    /// What language servers complain about in the open files.
+    Problems,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub name: String,
+    pub detail: String,
+    /// Relative to the root if it is inside.
+    pub path: String,
+    pub position: Position,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// Opens a file. A preview takes the place of the last preview.
@@ -85,7 +105,15 @@ pub enum Command {
     ShowComments(Vec<CommentMark>),
     /// Picks up files that changed on disk.
     Refresh,
-    SaveAll,
+    /// Moves the cursor in the file shown.
+    GoTo(Position),
+    /// Saves the file shown under this path.
+    SaveAs(String),
+    /// Answered by [`Event::Places`].
+    List(PlaceList),
+    /// Runs a function of `nvim/lua/zaseo/commands.lua`, after the keys sent
+    /// before it.
+    Run(&'static str),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +137,12 @@ pub enum Event {
     },
     /// Nothing that belongs to a file is selected.
     NoSelection,
+    Places {
+        list: PlaceList,
+        places: Vec<Place>,
+    },
+    /// A file without a name is to be saved.
+    NameNeeded,
     Failed(String),
     Exited,
 }

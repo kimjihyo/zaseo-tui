@@ -21,7 +21,7 @@ option.cmdheight = 0
 option.ruler = false
 option.showmode = true
 option.showtabline = 2
-option.fillchars = { eob = " ", vert = "│", fold = " " }
+option.fillchars = { eob = " ", vert = "│", fold = " ", foldopen = "▾", foldclose = "▸" }
 option.shortmess:append("IcW")
 option.splitright = true
 option.splitbelow = true
@@ -34,6 +34,14 @@ option.ignorecase = true
 option.smartcase = true
 option.updatetime = 300
 option.timeoutlen = 400
+
+option.foldmethod = "expr"
+option.foldexpr = "v:lua.vim.treesitter.foldexpr()"
+option.foldlevelstart = 99
+option.foldtext = ""
+
+-- Shift with an arrow selects, as in other editors.
+option.keymodel = "startsel"
 
 option.autoread = true
 option.swapfile = false

@@ -11,13 +11,19 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::grid::{CursorShape, GridChange};
 use crate::value::{field, flag, line, map, size, text};
-use crate::{Command, CommentMark, DiffBuffer, Direction, Event, LineKind, Position};
+use crate::{
+    Command, CommentMark, DiffBuffer, Direction, Event, LineKind, Place, PlaceList, Position,
+};
 
 const MINIMUM_VERSION: (u32, u32) = (0, 13);
 
 const REQUEST: u64 = 0;
 const RESPONSE: u64 = 1;
 const NOTIFICATION: u64 = 2;
+
+const SYMBOLS: &str = "symbols";
+const WORKSPACE_SYMBOLS: &str = "workspace_symbols";
+const PROBLEMS: &str = "problems";
 
 /// Neovim answers requests while it is still loading its configuration.
 const ANNOUNCE_READY: &str = "autocmd VimEnter * call rpcnotify(1, 'zaseo', 'ready')";
@@ -196,7 +202,26 @@ impl Session {
                 );
             }
             Command::Refresh => self.call("refresh", Vec::new(), Question::Nothing),
-            Command::SaveAll => self.call("save_all", Vec::new(), Question::Nothing),
+            Command::GoTo(position) => self.call(
+                "go_to",
+                vec![position_value(Some(position))],
+                Question::Nothing,
+            ),
+            Command::SaveAs(path) => self.call("save_as", vec![path.into()], Question::Nothing),
+            Command::List(list) => {
+                let (kind, query) = match list {
+                    PlaceList::Symbols => (SYMBOLS, String::new()),
+                    PlaceList::WorkspaceSymbols { query } => (WORKSPACE_SYMBOLS, query),
+                    PlaceList::Problems => (PROBLEMS, String::new()),
+                };
+                let arguments = vec![kind.into(), query.into()];
+                self.call("list_places", arguments, Question::Nothing);
+            }
+            Command::Run(name) => {
+                let keys = format!("<Cmd>lua require('zaseo.commands').run('{name}')<CR>");
+                let message = self.message("nvim_input", vec![keys.into()], Question::Nothing);
+                self.send_when_ready(message);
+            }
         }
     }
 
@@ -204,6 +229,10 @@ impl Session {
         let code = format!("return require('zaseo.bridge').{function}(...)");
         let arguments = vec![code.into(), Value::Array(arguments)];
         let message = self.message("nvim_exec_lua", arguments, question);
+        self.send_when_ready(message);
+    }
+
+    fn send_when_ready(&self, message: Value) {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         if held.is_ready {
             self.outgoing.send(message).ok();
@@ -390,6 +419,11 @@ impl Reader {
             },
             Some("unsaved") => Event::UnsavedCount(size(field(details, "count"))),
             Some("saved") => Event::Saved,
+            Some("unnamed") => Event::NameNeeded,
+            Some("places") => match places(details) {
+                Some(event) => event,
+                None => return,
+            },
             Some("ready") => return self.release_held(),
             Some("failed") => Event::Failed(first_line(
                 text(field(details, "message")).unwrap_or_default(),
@@ -409,6 +443,33 @@ fn selection(result: &Value) -> Event {
         },
         _ => Event::NoSelection,
     }
+}
+
+fn places(details: &Value) -> Option<Event> {
+    let list = match text(field(details, "kind"))? {
+        SYMBOLS => PlaceList::Symbols,
+        WORKSPACE_SYMBOLS => PlaceList::WorkspaceSymbols {
+            query: text(field(details, "query"))?.to_string(),
+        },
+        PROBLEMS => PlaceList::Problems,
+        _ => return None,
+    };
+    let places = field(details, "places").and_then(Value::as_array);
+    let places = places.into_iter().flatten().filter_map(place).collect();
+    Some(Event::Places { list, places })
+}
+
+fn place(value: &Value) -> Option<Place> {
+    let string = |name| text(field(value, name)).map(str::to_string);
+    Some(Place {
+        name: string("name")?,
+        detail: string("detail")?,
+        path: string("path")?,
+        position: Position {
+            line: line(field(value, "line")),
+            column: line(field(value, "column")),
+        },
+    })
 }
 
 fn first_line(message: &str) -> String {
