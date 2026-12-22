@@ -950,7 +950,7 @@ fn picker(driver: &Driver) -> &Picker {
 fn labels(driver: &Driver) -> Vec<String> {
     picker(driver)
         .shown()
-        .map(|item| item.label.clone())
+        .map(|shown| shown.item.label.clone())
         .collect()
 }
 
@@ -989,7 +989,7 @@ fn a_line_after_a_files_name_opens_it_there() {
     driver.press("cmd-p");
     driver.finish(Outcome::Files(vec!["src/a.rs".into(), "b".into()]));
     driver.type_text("a.rs:12:3");
-    assert_eq!(labels(&driver), ["src/a.rs"]);
+    assert_eq!(labels(&driver), ["a.rs"]);
     let effects = driver.press("enter");
     let is_there = commands(&effects).iter().any(|command| {
         matches!(command, Command::Open { path, position: Some(Position { line: 12, column: 3 }), .. }

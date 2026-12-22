@@ -762,6 +762,32 @@ fn the_file_finder_and_the_help() {
 }
 
 #[test]
+fn a_found_file_shows_its_name_first_and_what_matched() {
+    let mut screen = Screen::new(100, 24);
+    screen.driver.editor(EditorEvent::ActiveFile {
+        path: Some("src/main.rs".into()),
+        open_count: 1,
+    });
+    screen.driver.press("cmd-p");
+    let deep = format!("{}/ProfileForm.tsx", ["directory"; 12].join("/"));
+    let files = vec![deep, "docs/profile.md".into(), "src/main.rs".into()];
+    screen.driver.finish(Outcome::Files(files));
+    insta::assert_snapshot!("recent_files", screen.draw());
+
+    screen.driver.type_text("pro");
+    screen.draw();
+    let selected = screen.find("profile.md");
+    let other = screen.find("ProfileForm.tsx");
+    let buffer = screen.terminal.backend().buffer();
+    assert_eq!(buffer[selected].bg, theme::PICKED);
+    assert_eq!(buffer[selected].fg, theme::PICKED_TEXT);
+    assert_eq!(buffer[other].bg, theme::WIDGET);
+    assert_eq!(buffer[other].fg, theme::ACCENT);
+    let unmatched = Position::new(other.x + 3, other.y);
+    assert_eq!(buffer[unmatched].fg, theme::TEXT);
+}
+
+#[test]
 fn commands_are_listed_with_their_shortcuts() {
     let mut screen = Screen::new(100, 14);
     screen.driver.press("cmd-P");

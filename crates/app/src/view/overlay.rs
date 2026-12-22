@@ -3,19 +3,17 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Style, Stylize as _};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
-use unicode_width::UnicodeWidthStr as _;
 
 use super::list::List;
-use super::text::{bold, cut, input_rows, printable, span, spread, truncate, wrap};
-use super::{list, theme};
+use super::text::{bold, cut, input_rows, printable, span, truncate, wrap};
+use super::{list, picker, theme};
 use crate::input::keymap::{BINDINGS, Context};
 use crate::state::app::{App, Hit, HitTarget};
 use crate::state::list::ListCursor;
-use crate::state::overlay::{Confirm, Overlay, Picker, Prompt};
+use crate::state::overlay::{Confirm, Overlay, Prompt};
 
 const DIALOG_WIDTH: u16 = 70;
-const PICKER_WIDTH: u16 = 90;
-const PICKER_HEIGHT: u16 = 24;
+const HELP_WIDTH: u16 = 90;
 
 /// Puts the terminal's cursor inside an area, which also places the input
 /// method's window.
@@ -38,14 +36,20 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame) {
     match &mut overlay {
         Overlay::Confirm(confirm) => draw_confirm(app, frame, confirm),
         Overlay::Prompt(prompt) => draw_prompt(app, frame, prompt),
-        Overlay::Picker(picker) => draw_picker(app, frame, picker),
+        Overlay::Picker(picker) => picker::draw(app, frame, picker),
         Overlay::Help(cursor) => draw_help(app, frame, cursor),
     }
     app.overlay = Some(overlay);
 }
 
 /// Opens a box over everything and returns the space inside.
-fn open_box(app: &mut App, frame: &mut Frame, title: &str, width: u16, height: u16) -> Rect {
+pub(super) fn open_box(
+    app: &mut App,
+    frame: &mut Frame,
+    title: &str,
+    width: u16,
+    height: u16,
+) -> Rect {
     let window = frame.area();
     let width = width.min(window.width.saturating_sub(4));
     let height = (height + 2).min(window.height.saturating_sub(2));
@@ -60,7 +64,7 @@ fn open_box(app: &mut App, frame: &mut Frame, title: &str, width: u16, height: u
         .borders(Borders::ALL)
         .border_style(Style::new().fg(theme::BORDER_FOCUSED))
         .title(format!(" {title} ").fg(theme::TEXT))
-        .bg(theme::BACKGROUND);
+        .bg(theme::WIDGET);
     let inside = block.inner(area);
     app.hits.push(Hit {
         area: window,
@@ -130,55 +134,6 @@ fn draw_prompt(app: &mut App, frame: &mut Frame, prompt: &Prompt) {
     );
 }
 
-fn draw_picker(app: &mut App, frame: &mut Frame, picker: &mut Picker) {
-    let area = open_box(app, frame, picker.title, PICKER_WIDTH, PICKER_HEIGHT);
-    let query = picker.query.wrap(usize::from(u16::MAX));
-    let mut line = input_rows(&query).next().unwrap_or_default();
-    line.spans.insert(0, span("❯ ", theme::ACCENT));
-    let query_area = Rect { height: 1, ..area };
-    frame.render_widget(line, query_area);
-    let rows_area = Rect {
-        y: area.y + 1,
-        height: area.height.saturating_sub(1),
-        ..area
-    };
-    if picker.is_loading {
-        list::draw_message(frame, rows_area, "Loading…");
-    } else if picker.shown_count() == 0 {
-        list::draw_message(frame, rows_area, "Nothing matches");
-    }
-    let mut cursor = picker.cursor.clone();
-    let items: Vec<_> = picker.shown().collect();
-    list::draw(
-        frame,
-        &mut cursor,
-        &mut app.hits,
-        List {
-            area: rows_area,
-            length: items.len(),
-            is_focused: true,
-        },
-        HitTarget::OverlayRow,
-        |index, width| {
-            let Some(item) = items.get(index) else {
-                return Line::default();
-            };
-            let mark = if item.is_current { "● " } else { "  " };
-            let label = printable(&item.label);
-            let room = width.saturating_sub(label.width() + 6);
-            let detail = truncate(&printable(&item.detail), room);
-            spread(
-                vec![span(mark, theme::ACCENT), span(label, theme::TEXT)],
-                vec![span(detail, theme::MUTED)],
-                width,
-            )
-        },
-    );
-    drop(items);
-    picker.cursor = cursor;
-    place_cursor(frame, query_area, 0, query.cursor_column + 2);
-}
-
 fn draw_help(app: &mut App, frame: &mut Frame, cursor: &mut ListCursor) {
     let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
     for context in Context::ALL {
@@ -193,7 +148,7 @@ fn draw_help(app: &mut App, frame: &mut Frame, cursor: &mut ListCursor) {
         lines.push(Vec::new());
     }
     let height = frame.area().height;
-    let area = open_box(app, frame, "Shortcuts", PICKER_WIDTH, height);
+    let area = open_box(app, frame, "Shortcuts", HELP_WIDTH, height);
     list::draw(
         frame,
         cursor,

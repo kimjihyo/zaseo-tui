@@ -229,7 +229,7 @@ async fn cmd_p_finds_a_file_from_the_editor_in_iterm() {
     // cmd-a, so that what is typed next replaces it.
     zaseo.press_in_iterm("0x3141-0x100000");
     zaseo.type_text("main");
-    zaseo.see("src/main.txt").await;
+    zaseo.see("main.txt  src").await;
     zaseo.type_text("\r");
     zaseo.see("needle").await;
 

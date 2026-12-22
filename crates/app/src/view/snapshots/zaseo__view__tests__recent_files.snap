@@ -1,0 +1,28 @@
+---
+source: crates/app/src/view/tests.rs
+expression: screen.draw()
+---
+┌ ┌ Go to file · > command · @ symbol · # project symbol · : line ───────────────────────────────┐─┐
+│ │ ❯                                                                                            │ │
+│ │ RS main.rs  src                                                              recently opened │ │
+│ │ TS ProfileForm.tsx  directory/directory/directory/directory/directory/director… file results │ │
+│ │ M↓ profile.md  docs                                                                          │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│ │                                                                                              │ │
+│─│                                                                                              │ │
+│ │                                                                                              │ │
+│ └──────────────────────────────────────────────────────────────────────────────────────────────┘ │
+└────────────────────────────────────────┘└────────────────────────────────────────────────────────┘
+ list chat panel editor term │ alpha                                                  ctrl-a ? help

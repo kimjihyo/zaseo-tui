@@ -3,10 +3,12 @@
 
 mod chat;
 mod editor;
+mod file_icon;
 mod git;
 mod list;
 mod markdown;
 mod overlay;
+mod picker;
 mod picture;
 mod project;
 mod pull_request;

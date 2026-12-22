@@ -1,5 +1,8 @@
+use std::cmp::Reverse;
+
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
+use unicode_segmentation::UnicodeSegmentation as _;
 use zaseo_editor::Position;
 use zaseo_repo::{ReplaceTarget, StatusEntry};
 
@@ -71,9 +74,67 @@ pub enum Purpose {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PickerItem {
     pub label: String,
-    pub detail: String,
+    /// Follows the label.
+    pub description: String,
+    /// Stands at the end of the row.
+    pub note: String,
     pub is_current: bool,
     pub value: Picked,
+}
+
+pub const RECENT: &str = "recently opened";
+
+impl PickerItem {
+    pub fn new(label: impl Into<String>, value: Picked) -> Self {
+        Self {
+            label: label.into(),
+            description: String::new(),
+            note: String::new(),
+            is_current: false,
+            value,
+        }
+    }
+
+    /// A file by its name, which says more than where it is.
+    pub fn file(path: String) -> Self {
+        let (directory, name) = path.rsplit_once('/').unwrap_or(("", &path));
+        let item = Self::new(name, Picked::File(String::new())).described(directory);
+        Self {
+            value: Picked::File(path),
+            ..item
+        }
+    }
+
+    pub fn described(mut self, description: impl Into<String>) -> Self {
+        self.description = description.into();
+        self
+    }
+
+    pub fn noted(mut self, note: impl Into<String>) -> Self {
+        self.note = note.into();
+        self
+    }
+
+    pub fn current(mut self, is_current: bool) -> Self {
+        self.is_current = is_current;
+        self
+    }
+}
+
+/// An item that matches, with the graphemes that do.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Match {
+    index: usize,
+    label: Vec<usize>,
+    description: Vec<usize>,
+}
+
+/// An item as it shows.
+#[derive(Debug, Clone, Copy)]
+pub struct Shown<'a> {
+    pub item: &'a PickerItem,
+    pub label_matches: &'a [usize],
+    pub description_matches: &'a [usize],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,8 +211,8 @@ pub struct Picker {
     pub query: TextArea,
     pub is_loading: bool,
     items: Vec<PickerItem>,
-    /// Indexes into `items`, best match first.
-    matches: Vec<usize>,
+    /// The best one first.
+    matches: Vec<Match>,
     pub cursor: ListCursor,
 }
 
@@ -219,7 +280,7 @@ impl Picker {
         self.is_loading = false;
         self.items = items;
         self.filter();
-        let current = self.shown().position(|item| item.is_current);
+        let current = self.shown().position(|shown| shown.item.is_current);
         self.cursor.select(current.unwrap_or_default());
     }
 
@@ -227,30 +288,35 @@ impl Picker {
         self.cursor.select(0);
         let query = self.pattern();
         if query.is_empty() || self.kind == PickerKind::Line {
-            self.matches = (0..self.items.len().min(MAX_MATCHES)).collect();
+            let all = 0..self.items.len().min(MAX_MATCHES);
+            let whole = |index| Match {
+                index,
+                ..Match::default()
+            };
+            self.matches = all.map(whole).collect();
             return;
         }
-        let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-        let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
-        let mut buffer = Vec::new();
-        let mut scored: Vec<(u32, usize)> = self
+        let mut search = Search::new(query);
+        let mut ranked: Vec<(Rank, usize)> = self
             .items
             .iter()
             .enumerate()
-            .filter_map(|(index, item)| {
-                let label = Utf32Str::new(&item.label, &mut buffer);
-                Some((pattern.score(label, &mut matcher)?, index))
-            })
+            .filter_map(|(index, item)| Some((search.rank(item)?, index)))
             .collect();
-        scored.sort_by_key(|(score, index)| (std::cmp::Reverse(*score), *index));
-        scored.truncate(MAX_MATCHES);
-        self.matches = scored.into_iter().map(|(_, index)| index).collect();
+        ranked.sort_unstable();
+        ranked.truncate(MAX_MATCHES);
+        let find = |(_, index): (Rank, usize)| Some(search.find(index, self.items.get(index)?));
+        self.matches = ranked.into_iter().filter_map(find).collect();
     }
 
-    pub fn shown(&self) -> impl Iterator<Item = &PickerItem> {
-        self.matches
-            .iter()
-            .filter_map(|index| self.items.get(*index))
+    pub fn shown(&self) -> impl Iterator<Item = Shown<'_>> {
+        self.matches.iter().filter_map(|found| {
+            Some(Shown {
+                item: self.items.get(found.index)?,
+                label_matches: &found.label,
+                description_matches: &found.description,
+            })
+        })
     }
 
     pub fn shown_count(&self) -> usize {
@@ -258,7 +324,93 @@ impl Picker {
     }
 
     pub fn selected(&self) -> Option<&PickerItem> {
-        self.shown().nth(self.cursor.selected())
+        let shown = self.shown().nth(self.cursor.selected());
+        shown.map(|shown| shown.item)
+    }
+}
+
+/// Sorts the best match first: by name before by path, then the closest, then
+/// files opened lately, then the shortest name.
+type Rank = (bool, Reverse<u32>, bool, usize);
+
+struct Search {
+    pattern: Pattern,
+    matcher: Matcher,
+    buffer: Vec<char>,
+}
+
+impl Search {
+    fn new(query: &str) -> Self {
+        Self {
+            pattern: Pattern::parse(query, CaseMatching::Smart, Normalization::Smart),
+            matcher: Matcher::new(Config::DEFAULT.match_paths()),
+            buffer: Vec::new(),
+        }
+    }
+
+    fn score(&mut self, text: &str) -> Option<u32> {
+        let text = Utf32Str::new(text, &mut self.buffer);
+        self.pattern.score(text, &mut self.matcher)
+    }
+
+    fn rank(&mut self, item: &PickerItem) -> Option<Rank> {
+        let by_name = self.score(&item.label);
+        let score = by_name.or_else(|| match &item.value {
+            Picked::File(path) => self.score(path),
+            _ => None,
+        })?;
+        // Other lists come in an order that means something.
+        let length = match item.value {
+            Picked::File(_) => item.label.len(),
+            _ => 0,
+        };
+        Some((
+            by_name.is_none(),
+            Reverse(score),
+            item.note != RECENT,
+            length,
+        ))
+    }
+
+    /// The graphemes of a text that match, none if the text as a whole
+    /// doesn't.
+    fn positions(&mut self, text: &str) -> Vec<usize> {
+        let mut positions = Vec::new();
+        let text = Utf32Str::new(text, &mut self.buffer);
+        let score = self
+            .pattern
+            .indices(text, &mut self.matcher, &mut positions);
+        if score.is_none() {
+            // Some of the words can have matched.
+            return Vec::new();
+        }
+        positions.sort_unstable();
+        positions.dedup();
+        let positions = positions.into_iter().map(usize::try_from);
+        positions.filter_map(Result::ok).collect()
+    }
+
+    fn find(&mut self, index: usize, item: &PickerItem) -> Match {
+        let label = self.positions(&item.label);
+        let path = match &item.value {
+            Picked::File(path) if label.is_empty() => path,
+            _ => {
+                return Match {
+                    index,
+                    label,
+                    description: Vec::new(),
+                };
+            }
+        };
+        let name_start = path.graphemes(true).count() - item.label.graphemes(true).count();
+        let positions = self.positions(path).into_iter();
+        let (description, label): (Vec<_>, Vec<_>) =
+            positions.partition(|position| *position < name_start);
+        Match {
+            index,
+            label: label.into_iter().map(|it| it - name_start).collect(),
+            description,
+        }
     }
 }
 
@@ -267,25 +419,58 @@ mod tests {
     use super::*;
 
     fn file(path: &str) -> PickerItem {
-        PickerItem {
-            label: path.into(),
-            detail: String::new(),
-            is_current: false,
-            value: Picked::File(path.into()),
-        }
+        PickerItem::file(path.into())
+    }
+
+    /// The files found, with what matches in brackets.
+    fn found(paths: &[&str], query: &str) -> Vec<String> {
+        let mut picker = Picker::new("Files", paths.iter().copied().map(file).collect());
+        picker.query.insert(query);
+        picker.filter();
+        let mark = |text: &str, matches: &[usize]| -> String {
+            let characters = text.chars().enumerate();
+            let marked = characters.map(|(index, character)| {
+                if matches.contains(&index) {
+                    format!("[{character}]")
+                } else {
+                    character.to_string()
+                }
+            });
+            marked.collect::<String>().replace("][", "")
+        };
+        let row = |shown: Shown| {
+            let name = mark(&shown.item.label, shown.label_matches);
+            let directory = mark(&shown.item.description, shown.description_matches);
+            format!("{name} {directory}")
+        };
+        picker.shown().map(row).collect()
     }
 
     #[test]
-    fn typing_ranks_the_closest_names_first() {
-        let paths = ["src/other/manual.rs", "src/main.rs", "docs/readme.md"];
-        let mut picker = Picker::new("Files", paths.map(file).to_vec());
-        assert_eq!(picker.shown_count(), 3);
-        picker.query.insert("main");
+    fn a_name_that_matches_goes_before_a_path_that_does() {
+        let paths = ["main/readme.md", "src/main_window.rs", "src/main.rs"];
+        assert_eq!(
+            found(&paths, "main"),
+            ["[main].rs src", "[main]_window.rs src", "readme.md [main]"]
+        );
+        assert_eq!(found(&paths, "zzz"), [""; 0]);
+    }
+
+    #[test]
+    fn a_query_can_span_the_directory_and_the_name() {
+        let paths = ["한글/dialog/view.rs", "dialog.rs"];
+        assert_eq!(found(&paths, "log/vi"), ["[vi]ew.rs 한글/dia[log]"]);
+        assert_eq!(found(&paths, "view dialog"), ["[view].rs 한글/[dialog]"]);
+    }
+
+    #[test]
+    fn files_opened_lately_win_a_tie() {
+        let lately = file("b/dialog.rs").noted(RECENT);
+        let items = vec![file("a/dialog.rs"), lately.clone()];
+        let mut picker = Picker::new("Files", items);
+        picker.query.insert("dialog");
         picker.filter();
-        assert_eq!(picker.selected().unwrap().label, "src/main.rs");
-        picker.query.insert("zzz");
-        picker.filter();
-        assert_eq!(picker.selected(), None);
+        assert_eq!(picker.selected(), Some(&lately));
     }
 
     #[test]

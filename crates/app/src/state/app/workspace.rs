@@ -62,23 +62,21 @@ impl App {
             .workspaces
             .projects()
             .into_iter()
-            .map(|project| PickerItem {
-                label: project.project_label().to_string(),
-                detail: project.project_root_path.clone(),
-                is_current: active == Some(&project.project_id),
-                value: Picked::Project(project.project_id.clone()),
+            .map(|project| {
+                let value = Picked::Project(project.project_id.clone());
+                PickerItem::new(project.project_label(), value)
+                    .described(&project.project_root_path)
+                    .current(active == Some(&project.project_id))
             })
             .collect();
         if items.is_empty() {
             self.ask_for_directory();
             return;
         }
-        items.push(PickerItem {
-            label: "Another directory…".to_string(),
-            detail: String::new(),
-            is_current: false,
-            value: Picked::OtherDirectory,
-        });
+        items.push(PickerItem::new(
+            "Another directory…",
+            Picked::OtherDirectory,
+        ));
         self.overlay = Some(Overlay::Picker(Picker::new("New workspace in", items)));
     }
 
@@ -91,23 +89,12 @@ impl App {
             self.create_in_project(project_id);
             return;
         }
-        let item = |label: &str, detail: &str, value| PickerItem {
-            label: label.to_string(),
-            detail: detail.to_string(),
-            is_current: false,
-            value,
-        };
+        let branch = Picked::NewBranch(project_id.to_string());
+        let directory = Picked::ProjectDirectory(project_id.to_string());
         let items = vec![
-            item(
-                "On a new branch",
-                "in a worktree of its own",
-                Picked::NewBranch(project_id.to_string()),
-            ),
-            item(
-                "In the project's directory",
-                &project.project_root_path,
-                Picked::ProjectDirectory(project_id.to_string()),
-            ),
+            PickerItem::new("On a new branch", branch).described("in a worktree of its own"),
+            PickerItem::new("In the project's directory", directory)
+                .described(&project.project_root_path),
         ];
         self.overlay = Some(Overlay::Picker(Picker::new("New workspace", items)));
     }

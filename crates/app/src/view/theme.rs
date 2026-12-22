@@ -4,13 +4,18 @@
 use ratatui::style::Color;
 use zaseo_repo::{Change, GraphColor};
 
-const fn hex(value: u32) -> Color {
+pub(super) const fn hex(value: u32) -> Color {
     let [_, red, green, blue] = value.to_be_bytes();
     Color::Rgb(red, green, blue)
 }
 
 pub(super) const BACKGROUND: Color = hex(0x0019_1A1B);
 pub(super) const EDITOR_BACKGROUND: Color = hex(0x0012_1314);
+/// What floats over the rest.
+pub(super) const WIDGET: Color = hex(0x0020_2122);
+pub(super) const PICKED: Color = hex(0x0029_7AA0);
+pub(super) const PICKED_TEXT: Color = hex(0x00FF_FFFF);
+pub(super) const PICKED_MUTED: Color = hex(0x00C9_DEE7);
 pub(super) const RAISED: Color = hex(0x0024_2526);
 pub(super) const BORDER: Color = hex(0x002A_2B2C);
 pub(super) const BORDER_FOCUSED: Color = hex(0x0039_94BC);

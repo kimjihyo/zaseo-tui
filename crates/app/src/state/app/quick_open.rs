@@ -5,7 +5,9 @@ use zaseo_editor::{Command, Place, PlaceList, Position};
 
 use super::super::action::Action;
 use super::super::job::Job;
-use super::super::overlay::{Overlay, Picked, Picker, PickerItem, PickerKind, Prompt, Purpose};
+use super::super::overlay::{
+    Overlay, Picked, Picker, PickerItem, PickerKind, Prompt, Purpose, RECENT,
+};
 use super::super::panel::Panel;
 use super::super::panes::{Focus, Pane};
 use super::super::root::GitTab;
@@ -173,11 +175,9 @@ impl App {
             .into_iter()
             .chain(others)
             .enumerate()
-            .map(|(index, path)| PickerItem {
-                label: path.clone(),
-                detail: if index < recent_count { "recent" } else { "" }.to_string(),
-                is_current: false,
-                value: Picked::File(path.clone()),
+            .map(|(index, path)| {
+                let note = if index < recent_count { RECENT } else { "" };
+                PickerItem::file(path.clone()).noted(note)
             })
             .collect();
         picker.set_items(items);
@@ -200,11 +200,9 @@ impl App {
         if matches!(list, PlaceList::WorkspaceSymbols { query } if query != picker.pattern()) {
             return;
         }
-        let items = places.into_iter().map(|place| PickerItem {
-            label: place.name,
-            detail: place.detail,
-            is_current: false,
-            value: Picked::Place(place.path, place.position),
+        let items = places.into_iter().map(|place| {
+            let value = Picked::Place(place.path, place.position);
+            PickerItem::new(place.name, value).described(place.detail)
         });
         picker.set_items(items.collect());
     }
@@ -214,11 +212,11 @@ impl App {
         let items = self
             .workspaces
             .all()
-            .map(|workspace| PickerItem {
-                label: format!("{} · {}", workspace.project_label(), workspace.label()),
-                detail: workspace.workspace_directory.clone(),
-                is_current: active.as_ref() == Some(&workspace.id),
-                value: Picked::Workspace(workspace.id.clone()),
+            .map(|workspace| {
+                let label = format!("{} · {}", workspace.project_label(), workspace.label());
+                PickerItem::new(label, Picked::Workspace(workspace.id.clone()))
+                    .described(&workspace.workspace_directory)
+                    .current(active.as_ref() == Some(&workspace.id))
             })
             .collect();
         self.overlay = Some(Overlay::Picker(Picker::new("Workspace", items)));
@@ -281,12 +279,7 @@ fn command_item(index: usize, binding: &Binding) -> PickerItem {
         Context::Global | Context::Editor => binding.help.to_string(),
         context => format!("{}: {}", context.title(), binding.help),
     };
-    PickerItem {
-        label,
-        detail: binding.keys.to_string(),
-        is_current: false,
-        value: Picked::Command(index),
-    }
+    PickerItem::new(label, Picked::Command(index)).noted(binding.keys)
 }
 
 fn line_items(typed: &str) -> Vec<PickerItem> {
@@ -297,12 +290,7 @@ fn line_items(typed: &str) -> Vec<PickerItem> {
         1 => format!("Go to line {}", position.line),
         column => format!("Go to line {}, column {column}", position.line),
     };
-    vec![PickerItem {
-        label,
-        detail: String::new(),
-        is_current: false,
-        value: Picked::Line(position),
-    }]
+    vec![PickerItem::new(label, Picked::Line(position))]
 }
 
 /// Reads `12` or `12:5`.

@@ -355,11 +355,10 @@ impl App {
         };
         let items = models
             .iter()
-            .map(|model| PickerItem {
-                label: model.label.clone(),
-                detail: model.description.clone().unwrap_or_default(),
-                is_current: current.as_ref() == Some(&model.id),
-                value: Picked::Model(model.id.clone()),
+            .map(|model| {
+                PickerItem::new(&model.label, Picked::Model(model.id.clone()))
+                    .described(model.description.as_deref().unwrap_or_default())
+                    .current(current.as_ref() == Some(&model.id))
             })
             .collect();
         self.overlay = Some(Overlay::Picker(Picker::new("Model", items)));
@@ -375,11 +374,9 @@ impl App {
         }
         let items = options
             .iter()
-            .map(|option| PickerItem {
-                label: option.label.clone(),
-                detail: String::new(),
-                is_current: current.as_ref() == Some(&option.id),
-                value: Picked::Thinking(option.id.clone()),
+            .map(|option| {
+                PickerItem::new(&option.label, Picked::Thinking(option.id.clone()))
+                    .current(current.as_ref() == Some(&option.id))
             })
             .collect();
         self.overlay = Some(Overlay::Picker(Picker::new("Thinking", items)));
@@ -392,11 +389,9 @@ impl App {
             .chats
             .modes(&chat)
             .iter()
-            .map(|mode| PickerItem {
-                label: mode.label.clone(),
-                detail: String::new(),
-                is_current: current.as_ref() == Some(&mode.id),
-                value: Picked::Mode(mode.id.clone()),
+            .map(|mode| {
+                PickerItem::new(&mode.label, Picked::Mode(mode.id.clone()))
+                    .current(current.as_ref() == Some(&mode.id))
             })
             .collect();
         if items.is_empty() {
