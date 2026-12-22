@@ -1,0 +1,32 @@
+[package]
+name = "zaseo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+crossterm = { version = "0.29.0", features = ["event-stream"] }
+futures-util = "0.3.34"
+nucleo-matcher = "0.3.1"
+pulldown-cmark = "0.13.6"
+ratatui = "0.30.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "sync", "time", "macros", "process"] }
+toml = "1.2.3"
+trash = "5.4.2"
+unicode-segmentation = "1.14.0"
+unicode-width = "0.2.3"
+zaseo-editor.workspace = true
+zaseo-paseo.workspace = true
+zaseo-repo.workspace = true
+zaseo-shell.workspace = true
+
+[dev-dependencies]
+insta = "1.49.0"
+tempfile = "3.27.0"

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Prepares a clone for development and a machine for running zaseo.
+set -eu
+cd "$(dirname "$0")/.."
+
+git config core.hooksPath .githooks
+
+for tool in nvim rg; do
+    if ! command -v "$tool" >/dev/null; then
+        case "$tool" in
+        nvim) brew install neovim ;;
+        rg) brew install ripgrep ;;
+        esac
+    fi
+done
+
+# Neovim finds language servers here first, then on PATH and in the project.
+servers="${XDG_DATA_HOME:-$HOME/.local/share}/zaseo/servers"
+mkdir -p "$servers"
+npm install --silent --no-audit --no-fund --prefix "$servers" @vtsls/language-server

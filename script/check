@@ -1,0 +1,33 @@
+#!/bin/sh
+# Runs every check CI runs. The steps are independent, so they run at once;
+# clippy gets its own target directory because cargo locks the shared one.
+set -u
+cd "$(dirname "$0")/.."
+
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs"' EXIT
+
+run() {
+    name="$1"
+    shift
+    if "$@" >"$logs/$name" 2>&1; then
+        echo "ok    $name"
+    else
+        echo "FAIL  $name"
+        cat "$logs/$name"
+        return 1
+    fi
+}
+
+run fmt cargo fmt --all --check &
+fmt=$!
+run clippy cargo clippy --quiet --workspace --all-targets --target-dir target/clippy -- -D warnings &
+clippy=$!
+run test cargo test --quiet --workspace &
+test=$!
+
+status=0
+wait "$fmt" || status=1
+wait "$clippy" || status=1
+wait "$test" || status=1
+exit "$status"

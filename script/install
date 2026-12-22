@@ -1,0 +1,6 @@
+#!/bin/sh
+# Builds zaseo in release mode and puts it on cargo's bin path.
+set -eu
+cd "$(dirname "$0")/.."
+cargo install --quiet --locked --path crates/app
+echo "Installed $(command -v zaseo || echo "$HOME/.cargo/bin/zaseo")"
