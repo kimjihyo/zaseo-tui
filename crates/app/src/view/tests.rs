@@ -354,6 +354,14 @@ fn the_file_finder_and_the_help() {
 }
 
 #[test]
+fn commands_are_listed_with_their_shortcuts() {
+    let mut screen = Screen::new(100, 14);
+    screen.driver.press("cmd-P");
+    screen.driver.type_text("copy");
+    insta::assert_snapshot!("commands", screen.draw());
+}
+
+#[test]
 fn the_terminal_shows_the_shells_output() {
     let mut screen = Screen::new(120, 24);
     screen.driver.press("ctrl-`");

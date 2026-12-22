@@ -1,3 +1,4 @@
+use zaseo_editor::{Command as EditorCommand, Position};
 use zaseo_paseo::Request;
 use zaseo_repo::StackCommand;
 
@@ -6,8 +7,10 @@ use super::super::job::{Effect, Job};
 use super::super::list::ListCursor;
 use super::super::overlay::{Confirm, Confirmed, Overlay, Picked, Picker, Prompt, Purpose};
 use super::App;
+use super::quick_open::parse_position;
 use crate::input::key::{Code, Key};
 use crate::input::keymap::BINDINGS;
+use crate::input::keymap::{Context, Resolved, resolve};
 use crate::input::motion::{Motion, Parsed};
 
 /// Rows of the help screen: a title and a blank line per context, and one row
@@ -56,15 +59,22 @@ impl App {
     }
 
     fn press_in_picker(&mut self, mut picker: Picker, key: Key) {
+        if let Resolved::Action(action) = resolve(&[Context::Global], &[key.latin()])
+            && self.switch_quick_open(&picker, action)
+        {
+            return;
+        }
         let motion = match (key.latin().code, key.ctrl) {
             (Code::Enter, _) => {
                 if let Some(item) = picker.selected() {
                     let value = item.value.clone();
-                    self.pick(value);
+                    let line = picker.typed_line().and_then(parse_position);
+                    self.pick(value, line);
                 }
                 return;
             }
             (Code::Down, _) | (Code::Char('n' | 'j'), true) => Some(Motion::Down),
+            (Code::Char('p'), false) if key.command => Some(Motion::Down),
             (Code::Up, _) | (Code::Char('p' | 'k'), true) => Some(Motion::Up),
             (Code::PageDown, _) => Some(Motion::PageDown),
             (Code::PageUp, _) => Some(Motion::PageUp),
@@ -77,7 +87,8 @@ impl App {
             }
             None => {
                 if picker.query.handle(key) {
-                    picker.filter();
+                    self.picker_query_changed(picker);
+                    return;
                 }
             }
         }
@@ -128,12 +139,21 @@ impl App {
                 text,
             }),
             Purpose::Answer => self.type_answer(text),
+            Purpose::SaveAs => self.command_editor(EditorCommand::SaveAs(text)),
         }
     }
 
-    fn pick(&mut self, value: Picked) {
+    fn pick(&mut self, value: Picked, line: Option<Position>) {
         match value {
-            Picked::File(path) => self.open_file(path, None, false),
+            Picked::File(path) => self.open_file(path, line, false),
+            Picked::Place(path, position) => self.open_file(path, Some(position), false),
+            Picked::Line(position) => self.go_to_line(position),
+            Picked::Command(index) => self.run_command(index),
+            Picked::Workspace(id) => {
+                if let Some(workspace) = self.workspaces.find(&id).cloned() {
+                    self.activate_workspace(&workspace);
+                }
+            }
             Picked::Model(id) => self.set_model(id),
             Picked::Thinking(id) => self.set_thinking(id),
             Picked::Mode(id) => self.set_mode(id),

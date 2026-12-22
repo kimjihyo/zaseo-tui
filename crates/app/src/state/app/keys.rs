@@ -25,7 +25,7 @@ impl App {
             Focus::Composer if self.is_answering() => vec![Context::Permission],
             Focus::Composer => vec![Context::Composer],
             Focus::Panel => vec![self.panel_context(), Context::Panel],
-            Focus::Editor => Vec::new(),
+            Focus::Editor => vec![Context::Editor],
             Focus::Terminal => vec![Context::Terminal],
         };
         contexts.push(Context::Global);
@@ -152,7 +152,8 @@ impl App {
                 Overlay::Prompt(prompt) => prompt.text.insert(text),
                 Overlay::Picker(picker) => {
                     picker.query.insert(text);
-                    picker.filter();
+                    let picker = picker.clone();
+                    self.picker_query_changed(picker);
                 }
                 Overlay::Confirm(_) | Overlay::Help(_) => {}
             }
@@ -237,7 +238,6 @@ impl App {
             Action::Narrow => self.adjust_width(false),
             Action::TogglePane(pane) => self.toggle_pane(pane),
             Action::ShowPanel(panel) => self.show_panel(panel),
-            Action::FindFile => self.find_file(),
             Action::ShowHelp => self.overlay = Some(Overlay::Help(ListCursor::default())),
             Action::Quit => self.quit(),
             Action::PassThrough => self.pass_leader_through(),
@@ -257,7 +257,8 @@ impl App {
 
     /// Actions that belong to one part of the app.
     fn run_in_place(&mut self, action: Action) {
-        let is_handled = self.run_workspace_action(action)
+        let is_handled = self.run_quick_open_action(action)
+            || self.run_workspace_action(action)
             || self.run_chat_action(action)
             || self.run_project_action(action)
             || self.run_git_action(action)

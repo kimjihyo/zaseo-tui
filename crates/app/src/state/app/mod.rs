@@ -28,6 +28,7 @@ mod mouse;
 mod overlays;
 mod project;
 mod pull_request;
+mod quick_open;
 mod search;
 #[cfg(test)]
 pub mod tests;
@@ -61,6 +62,7 @@ pub struct Startup {
     pub saved: Saved,
     /// Makes this run's message ids unlike any other's.
     pub session_id: String,
+    pub settings_path: PathBuf,
 }
 
 pub struct App {
@@ -86,6 +88,7 @@ pub struct App {
     key_generation: u64,
     motion: MotionParser,
     session_id: String,
+    settings_path: PathBuf,
     sent_messages: u64,
     is_root_chosen: bool,
     effects: Vec<Effect>,
@@ -100,6 +103,7 @@ impl App {
             is_root_chosen,
             saved,
             session_id,
+            settings_path,
         } = startup;
         let mut app = Self {
             panes: Panes::new(saved.panes),
@@ -121,6 +125,7 @@ impl App {
             key_generation: 0,
             motion: MotionParser::default(),
             session_id,
+            settings_path,
             sent_messages: 0,
             is_root_chosen,
             effects: Vec::new(),

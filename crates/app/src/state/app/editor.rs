@@ -16,6 +16,8 @@ use super::super::text_area::TextArea;
 use super::App;
 
 const TERMINAL_PAGE: isize = 10;
+/// ctrl-l, which shells answer with an empty screen.
+const CLEAR_SCREEN: u8 = 0x0c;
 
 impl App {
     pub(super) fn run_editor_action(&mut self, action: Action) -> bool {
@@ -32,6 +34,12 @@ impl App {
             }
             Action::ScrollTerminalUp => self.scroll_shell(TERMINAL_PAGE),
             Action::ScrollTerminalDown => self.scroll_shell(-TERMINAL_PAGE),
+            Action::ClearTerminal => {
+                if let Some(shell) = &mut self.root.shell {
+                    shell.screen.clear_history();
+                }
+                self.type_in_shell(vec![CLEAR_SCREEN]);
+            }
             _ => return false,
         }
         true
@@ -80,6 +88,9 @@ impl App {
             EditorEvent::ActiveFile { path, open_count } => {
                 root.editor.active_file.clone_from(&path);
                 root.editor.open_count = open_count;
+                if let Some(path) = &path {
+                    root.editor.remember(path);
+                }
                 if let Some(path) = path.filter(|_| is_shown) {
                     self.reveal(&path);
                 }
@@ -112,6 +123,8 @@ impl App {
                 first_line,
                 last_line,
             } if is_shown => self.ask_for_comment(path, first_line, last_line),
+            EditorEvent::Places { list, places } if is_shown => self.offer_places(&list, places),
+            EditorEvent::NameNeeded if is_shown => self.ask_for_file_name(),
             EditorEvent::NoSelection => self.complain("Open a file to comment on it"),
             EditorEvent::Selection { .. }
             | EditorEvent::Places { .. }

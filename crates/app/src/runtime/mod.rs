@@ -65,6 +65,7 @@ async fn run_app(directory: Option<PathBuf>) -> Result<()> {
     };
     let (events, receiver) = unbounded_channel();
     let client = daemon::connect(&config, &paths, &events);
+    let settings_path = paths.config_file();
     let mut world = World {
         jobs: Jobs::new(events.clone()),
         processes: Processes::new(&config, &paths, events.clone()),
@@ -78,6 +79,7 @@ async fn run_app(directory: Option<PathBuf>) -> Result<()> {
         is_root_chosen,
         saved,
         session_id: session_id(),
+        settings_path,
     });
     let mut terminal = Terminal::open(&config.keys.left_to_terminal)?;
     let result = world.run(app, &mut terminal, receiver).await;

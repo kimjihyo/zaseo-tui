@@ -150,6 +150,15 @@ impl Zaseo {
             .await;
     }
 
+    /// Waits until a file of the project has these contents.
+    pub(crate) async fn see_file(&self, path: &str, contents: &str) {
+        let file = self.repo.path().join(path);
+        self.wait_until(&format!("{path} with {contents:?}"), |_| {
+            std::fs::read_to_string(&file).is_ok_and(|current| current == contents)
+        })
+        .await;
+    }
+
     async fn wait_until(&self, goal: &str, is_reached: impl Fn(&str) -> bool) {
         let started = Instant::now();
         loop {

@@ -2,6 +2,7 @@
 //! output draws.
 
 use std::io::{Read, Write};
+use std::num::NonZeroU16;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -110,6 +111,10 @@ fn read_output(mut reader: Box<dyn Read + Send>, events: &UnboundedSender<Event>
     events.send(Event::Exited).ok();
 }
 
+fn at_least_one(size: u16) -> NonZeroU16 {
+    NonZeroU16::new(size).unwrap_or(NonZeroU16::MIN)
+}
+
 /// What the shell's output has drawn.
 pub struct Screen {
     parser: vt100::Parser,
@@ -118,7 +123,7 @@ pub struct Screen {
 impl Screen {
     pub fn new(columns: u16, rows: u16) -> Self {
         Self {
-            parser: vt100::Parser::new(rows.max(1), columns.max(1), SCROLLBACK_LINES),
+            parser: vt100::Parser::new(at_least_one(rows), at_least_one(columns), SCROLLBACK_LINES),
         }
     }
 
@@ -129,7 +134,7 @@ impl Screen {
     pub fn resize(&mut self, columns: u16, rows: u16) {
         self.parser
             .screen_mut()
-            .set_size(rows.max(1), columns.max(1));
+            .set_size(at_least_one(rows), at_least_one(columns));
     }
 
     /// Moves the view into the lines that scrolled away, or back.
@@ -142,6 +147,12 @@ impl Screen {
 
     pub fn scroll_to_end(&mut self) {
         self.parser.screen_mut().set_scrollback(0);
+    }
+
+    /// Forgets the lines that scrolled away.
+    pub fn clear_history(&mut self) {
+        self.scroll_to_end();
+        self.write(b"\x1b[3J");
     }
 
     pub fn is_scrolled_back(&self) -> bool {
@@ -167,6 +178,15 @@ mod tests {
         assert!(screen.is_scrolled_back());
         assert_eq!(screen.contents().contents(), "one\ntwo");
         screen.scroll_to_end();
+        assert_eq!(screen.contents().contents(), "two\nthree");
+    }
+
+    #[test]
+    fn cleared_history_cannot_be_scrolled_to() {
+        let mut screen = Screen::new(10, 2);
+        screen.write(b"one\r\ntwo\r\nthree");
+        screen.clear_history();
+        screen.scroll(1);
         assert_eq!(screen.contents().contents(), "two\nthree");
     }
 

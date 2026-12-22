@@ -12,7 +12,19 @@ pub enum Action {
     Narrow,
     TogglePane(Pane),
     ShowPanel(Panel),
+    FocusPane(Pane),
     FindFile,
+    FindCommand,
+    FindSymbol,
+    FindWorkspaceSymbol,
+    GoToLine,
+    ShowProblems,
+    PickWorkspace,
+    NewFile,
+    SaveAs,
+    OpenSettings,
+    /// A function of `nvim/lua/zaseo/commands.lua`.
+    Edit(&'static str),
     AddComment,
     SendComments,
     DiscardComments,
@@ -86,4 +98,24 @@ pub enum Action {
 
     ScrollTerminalUp,
     ScrollTerminalDown,
+    ClearTerminal,
+}
+
+impl Action {
+    /// Whether it makes no sense away from its key, such as in the list of
+    /// commands.
+    pub fn is_only_a_key(self) -> bool {
+        matches!(
+            self,
+            Self::PassThrough
+                | Self::FindCommand
+                | Self::OpenRow
+                | Self::ExpandRow
+                | Self::CollapseRow
+                | Self::InsertNewline
+                | Self::LeaveField
+                | Self::NextField
+                | Self::PreviousField
+        )
+    }
 }

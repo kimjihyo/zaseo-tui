@@ -103,6 +103,15 @@ async fn cmd_p_finds_a_file_from_the_editor_in_iterm() {
     zaseo.see("src/main.txt").await;
     zaseo.type_text("\r");
     zaseo.see("needle").await;
+
+    zaseo.press_in_iterm("0x50-0x120000");
+    zaseo.see("Run a command").await;
+    zaseo.type_text("copy the line down\r");
+    zaseo.no_longer_see("Run a command").await;
+    zaseo.press_in_iterm("0x73-0x100000");
+    zaseo
+        .see_file("src/main.txt", "alpha\nalpha\nneedle\nadded\n")
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

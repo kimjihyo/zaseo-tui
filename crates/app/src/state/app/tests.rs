@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use serde_json::json;
-use zaseo_editor::{Command, Direction as EditorDirection, Event as EditorEvent};
+use zaseo_editor::{
+    Command, Direction as EditorDirection, Event as EditorEvent, Place, PlaceList, Position,
+};
 use zaseo_paseo::{Event as PaseoEvent, Page, PermissionResponse, Request};
 use zaseo_repo::{
     Change, ChangedFile, Commit, DiffLine, DiffLineKind, Entry, FileDiff, FileMatches, GraphRow,
@@ -12,8 +14,11 @@ use zaseo_repo::{
 };
 
 use super::*;
+use crate::input::keymap::BINDINGS;
+use crate::state::action::Action;
 use crate::state::event::{Mouse, MouseKind};
 use crate::state::job::{DiffSource, Outcome};
+use crate::state::overlay::{Picker, PickerKind};
 use crate::state::panes::Direction;
 
 pub struct Driver {
@@ -95,6 +100,11 @@ impl Driver {
     pub fn finish(&mut self, outcome: Outcome) {
         let root = self.app.root_path.clone();
         self.send(Event::Job { root, outcome });
+    }
+
+    fn editor(&mut self, event: EditorEvent) {
+        let root = self.app.root_path.clone();
+        self.send(Event::Editor { root, event });
     }
 
     pub fn status(&mut self, entries: &[(&str, Change)]) {
@@ -748,6 +758,170 @@ fn a_click_selects_and_opens_what_is_under_it() {
         row: 5,
     }));
     assert_eq!(opened(&driver.effects), [("b.rs".into(), false)]);
+}
+
+fn picker(driver: &Driver) -> &Picker {
+    match &driver.app.overlay {
+        Some(Overlay::Picker(picker)) => picker,
+        other => panic!("no list is open but {other:?}"),
+    }
+}
+
+fn labels(driver: &Driver) -> Vec<String> {
+    picker(driver)
+        .shown()
+        .map(|item| item.label.clone())
+        .collect()
+}
+
+fn show_file(driver: &mut Driver, path: &str) {
+    driver.editor(EditorEvent::ActiveFile {
+        path: Some(path.into()),
+        open_count: 1,
+    });
+}
+
+fn place(name: &str, line: u32) -> Place {
+    Place {
+        name: name.into(),
+        detail: "function".into(),
+        path: "src/a.rs".into(),
+        position: Position { line, column: 1 },
+    }
+}
+
+#[test]
+fn files_shown_lately_come_first_but_the_current_one_after_them() {
+    let mut driver = Driver::connected();
+    show_file(&mut driver, "c");
+    show_file(&mut driver, "b");
+    driver.press("ctrl-a e");
+    assert_eq!(jobs(&driver.press("cmd-p")), [Job::ListFiles]);
+    let files = ["a", "b", "c", "d"].map(String::from).to_vec();
+    driver.finish(Outcome::Files(files));
+    assert_eq!(labels(&driver), ["c", "b", "a", "d"]);
+    assert_eq!(opened(&driver.press("enter")), [("c".into(), false)]);
+}
+
+#[test]
+fn a_line_after_a_files_name_opens_it_there() {
+    let mut driver = Driver::connected();
+    driver.press("cmd-p");
+    driver.finish(Outcome::Files(vec!["src/a.rs".into(), "b".into()]));
+    driver.type_text("a.rs:12:3");
+    assert_eq!(labels(&driver), ["src/a.rs"]);
+    let effects = driver.press("enter");
+    let is_there = commands(&effects).iter().any(|command| {
+        matches!(command, Command::Open { path, position: Some(Position { line: 12, column: 3 }), .. }
+            if path == "src/a.rs")
+    });
+    assert!(is_there, "{effects:?}");
+}
+
+#[test]
+fn what_the_text_starts_with_changes_the_list() {
+    let mut driver = Driver::connected();
+    show_file(&mut driver, "src/a.rs");
+    driver.press("cmd-p");
+    driver.type_text(":7");
+    assert_eq!(labels(&driver), ["Go to line 7"]);
+    let go_to = Command::GoTo(Position { line: 7, column: 1 });
+    assert!(commands(&driver.press("enter")).contains(&go_to));
+
+    driver.press("cmd-p");
+    let asked = driver.press("@");
+    assert_eq!(commands(&asked), [Command::List(PlaceList::Symbols)]);
+    driver.editor(EditorEvent::Places {
+        list: PlaceList::Symbols,
+        places: vec![place("draw", 3), place("press", 9)],
+    });
+    driver.type_text("pre");
+    assert_eq!(labels(&driver), ["press"]);
+
+    driver.press("backspace backspace backspace");
+    assert_eq!(jobs(&driver.press("backspace")), [Job::ListFiles]);
+    assert_eq!(picker(&driver).kind, PickerKind::Files);
+    driver.press("cmd-P");
+    assert_eq!(picker(&driver).kind, PickerKind::Commands);
+}
+
+#[test]
+fn symbols_of_an_older_search_are_not_shown() {
+    let mut driver = Driver::connected();
+    show_file(&mut driver, "src/a.rs");
+    driver.press("cmd-t");
+    driver.type_text("dr");
+    for (query, name) in [("d", "old draw"), ("dr", "draw")] {
+        driver.editor(EditorEvent::Places {
+            list: PlaceList::WorkspaceSymbols {
+                query: query.into(),
+            },
+            places: vec![place(name, 3)],
+        });
+        let expected: &[&str] = if query == "dr" { &["draw"] } else { &[] };
+        assert_eq!(labels(&driver), expected);
+    }
+}
+
+#[test]
+fn a_command_runs_by_its_name_from_anywhere() {
+    let mut driver = Driver::connected();
+    show_file(&mut driver, "src/a.rs");
+    driver.press("ctrl-a c");
+    driver.press("cmd-P");
+    driver.type_text("format the file");
+    let effects = driver.press("enter");
+    assert_eq!(commands(&effects), [Command::Run("format_document")]);
+    assert_eq!(driver.focus(), Focus::Editor);
+}
+
+#[test]
+fn every_action_is_offered_once_as_a_command() {
+    let mut driver = Driver::connected();
+    driver.press("cmd-P");
+    let mut all = labels(&driver);
+    let count = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), count);
+    assert!(count > 100, "{count}");
+}
+
+#[test]
+fn a_new_file_gets_its_name_when_it_is_saved() {
+    let mut driver = Driver::connected();
+    show_file(&mut driver, "src/a.rs");
+    let effects = driver.press("cmd-n");
+    assert!(commands(&effects).contains(&Command::Run("new_file")));
+    driver.editor(EditorEvent::ActiveFile {
+        path: None,
+        open_count: 2,
+    });
+    driver.editor(EditorEvent::NameNeeded);
+    driver.type_text("src/new.rs");
+    let effects = driver.press("enter");
+    assert_eq!(commands(&effects), [Command::SaveAs("src/new.rs".into())]);
+}
+
+#[test]
+fn another_workspace_opens_from_a_list() {
+    let mut driver = Driver::connected();
+    driver.press("cmd-o");
+    driver.type_text("beta");
+    driver.press("enter");
+    assert_eq!(driver.app.root_path, PathBuf::from("/beta"));
+}
+
+#[test]
+fn the_editor_knows_every_command_that_has_a_shortcut() {
+    let source = include_str!("../../../../../nvim/lua/zaseo/commands.lua");
+    for binding in BINDINGS {
+        if let Action::Edit(name) = binding.action {
+            let is_known = source.contains(&format!("function M.{name}("))
+                || source.contains(&format!("M.{name} ="));
+            assert!(is_known, "{name}");
+        }
+    }
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
+use zaseo_editor::Position;
 use zaseo_repo::StatusEntry;
 
 use super::list::ListCursor;
@@ -55,6 +56,7 @@ pub enum Purpose {
         last_line: u32,
     },
     Answer,
+    SaveAs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,15 +70,65 @@ pub struct PickerItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Picked {
     File(String),
+    Place(String, Position),
+    Line(Position),
+    /// An index into the shortcuts.
+    Command(usize),
+    Workspace(String),
     Model(String),
     Thinking(String),
     Mode(String),
+}
+
+/// What a list offers. All but the first are asked for by how the text
+/// starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickerKind {
+    Choice,
+    Files,
+    Commands,
+    Symbols,
+    WorkspaceSymbols,
+    Line,
+    Problems,
+}
+
+impl PickerKind {
+    const PREFIXED: [Self; 4] = [
+        Self::Commands,
+        Self::Symbols,
+        Self::WorkspaceSymbols,
+        Self::Line,
+    ];
+
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Commands => ">",
+            Self::Symbols => "@",
+            Self::WorkspaceSymbols => "#",
+            Self::Line => ":",
+            Self::Choice | Self::Files | Self::Problems => "",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Choice => "",
+            Self::Files => "Go to file · > command · @ symbol · # project symbol · : line",
+            Self::Commands => "Run a command",
+            Self::Symbols => "Go to symbol in this file",
+            Self::WorkspaceSymbols => "Go to symbol in the project",
+            Self::Line => "Go to line",
+            Self::Problems => "Problems in open files",
+        }
+    }
 }
 
 /// A list narrowed by typing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Picker {
     pub title: &'static str,
+    pub kind: PickerKind,
     pub query: TextArea,
     pub is_loading: bool,
     items: Vec<PickerItem>,
@@ -91,6 +143,7 @@ impl Picker {
     pub fn new(title: &'static str, items: Vec<PickerItem>) -> Self {
         let mut picker = Self {
             title,
+            kind: PickerKind::Choice,
             query: TextArea::default(),
             is_loading: false,
             items: Vec::new(),
@@ -101,11 +154,44 @@ impl Picker {
         picker
     }
 
-    pub fn loading(title: &'static str) -> Self {
+    /// An empty list that still loads, with this text typed.
+    pub fn quick_open(kind: PickerKind, query: TextArea) -> Self {
         Self {
+            kind,
+            query,
             is_loading: true,
-            ..Self::new(title, Vec::new())
+            ..Self::new(kind.title(), Vec::new())
         }
+    }
+
+    /// What the text now asks for.
+    pub fn kind_for_query(&self) -> PickerKind {
+        if matches!(self.kind, PickerKind::Choice | PickerKind::Problems) {
+            return self.kind;
+        }
+        let text = self.query.text();
+        PickerKind::PREFIXED
+            .into_iter()
+            .find(|kind| text.starts_with(kind.prefix()))
+            .unwrap_or(PickerKind::Files)
+    }
+
+    /// The text to look for: without the prefix, and for a file without the
+    /// line after its name.
+    pub fn pattern(&self) -> &str {
+        let text = self.query.text();
+        let text = text.strip_prefix(self.kind.prefix()).unwrap_or(text);
+        let name = match (self.kind, text.split_once(':')) {
+            (PickerKind::Files, Some((name, _))) => name,
+            _ => text,
+        };
+        name.trim()
+    }
+
+    /// The line typed after a file's name, as in `main.rs:12`.
+    pub fn typed_line(&self) -> Option<&str> {
+        let (_, line) = self.query.text().split_once(':')?;
+        (self.kind == PickerKind::Files).then_some(line)
     }
 
     pub fn set_items(&mut self, items: Vec<PickerItem>) {
@@ -118,8 +204,8 @@ impl Picker {
 
     pub fn filter(&mut self) {
         self.cursor.select(0);
-        let query = self.query.text().trim();
-        if query.is_empty() {
+        let query = self.pattern();
+        if query.is_empty() || self.kind == PickerKind::Line {
             self.matches = (0..self.items.len().min(MAX_MATCHES)).collect();
             return;
         }

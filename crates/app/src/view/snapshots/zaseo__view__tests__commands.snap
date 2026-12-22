@@ -1,0 +1,18 @@
+---
+source: crates/app/src/view/tests.rs
+expression: screen.draw()
+---
+┌ alp┌ Run a command ─────────────────────────────────────────────────────────────────────────┐────┐
+│ Fir│ ❯ >copy                                                                                │    │
+│ Loa│   1   Copy the selection or line                                                 cmd-c │    │
+│    │   1   Copy the line down                                                alt-shift-down │    │
+│    │   2   Copy the line up                                                    alt-shift-up │    │
+│    │   3   Copy the file's path                                          cmd-alt-c, cmd-k p │    │
+│    │   4   Copy the file's path in the project                                    cmd-alt-C │    │
+│    │   5   Chat history: Copy the last reply                                              y │    │
+│    │   6   Git panel: history: Copy the commit's id                                       y │    │
+│────│                                                                                        │    │
+│ Mes│                                                                                        │    │
+│ Def└────────────────────────────────────────────────────────────────────────────────────────┘    │
+└────────────────────────────────────────┘└────────────────────────────────────────────────────────┘
+ list chat panel editor term │ alpha                                                  ctrl-a ? help

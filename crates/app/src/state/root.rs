@@ -38,8 +38,20 @@ pub struct EditorPane {
     /// Neovim ended before it drew anything, so starting it again won't help.
     pub is_broken: bool,
     pub active_file: Option<String>,
+    /// The files shown lately, the last one first.
+    pub recent_files: Vec<String>,
     pub open_count: usize,
     pub unsaved_count: usize,
+}
+
+const MAX_RECENT_FILES: usize = 50;
+
+impl EditorPane {
+    pub fn remember(&mut self, path: &str) {
+        self.recent_files.retain(|recent| recent != path);
+        self.recent_files.insert(0, path.to_string());
+        self.recent_files.truncate(MAX_RECENT_FILES);
+    }
 }
 
 pub struct ShellPane {

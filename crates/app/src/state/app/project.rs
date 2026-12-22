@@ -1,8 +1,6 @@
 use super::super::action::Action;
 use super::super::job::{Effect, Job};
-use super::super::overlay::{
-    Confirm, Confirmed, Overlay, Picked, Picker, PickerItem, Prompt, Purpose,
-};
+use super::super::overlay::{Confirm, Confirmed, Overlay, Prompt, Purpose};
 use super::super::text_area::TextArea;
 use super::App;
 
@@ -101,28 +99,6 @@ impl App {
                 question: format!("Move {path} to the trash?"),
                 confirmed: Confirmed::TrashEntry(path),
             }));
-        }
-    }
-
-    pub(super) fn find_file(&mut self) {
-        self.overlay = Some(Overlay::Picker(Picker::loading("Find file")));
-        self.start_job(Job::ListFiles);
-    }
-
-    pub(super) fn offer_files(&mut self, files: Vec<String>) {
-        if let Some(Overlay::Picker(picker)) = &mut self.overlay
-            && picker.is_loading
-        {
-            let items = files
-                .into_iter()
-                .map(|path| PickerItem {
-                    label: path.clone(),
-                    detail: String::new(),
-                    is_current: false,
-                    value: Picked::File(path),
-                })
-                .collect();
-            picker.set_items(items);
         }
     }
 }

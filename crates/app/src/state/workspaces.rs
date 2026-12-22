@@ -44,6 +44,10 @@ impl Workspaces {
             .find(|workspace| workspace.workspace_directory == directory)
     }
 
+    pub fn all(&self) -> impl Iterator<Item = &Workspace> {
+        self.entries.iter()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
