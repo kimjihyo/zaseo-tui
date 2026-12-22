@@ -10,6 +10,7 @@ mod overlay;
 mod project;
 mod pull_request;
 mod search;
+mod shimmer;
 mod status_bar;
 mod text;
 mod theme;

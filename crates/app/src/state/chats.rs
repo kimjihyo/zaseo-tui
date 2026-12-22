@@ -287,6 +287,17 @@ impl Chats {
         }
     }
 
+    /// Whether the agent is busy rather than waiting for an answer.
+    pub fn is_working(&self, chat: &ChatId) -> bool {
+        let is_waiting = match chat {
+            ChatId::Agent(id) => self
+                .agent(id)
+                .is_some_and(|agent| !agent.pending_permissions.is_empty()),
+            ChatId::New { .. } => false,
+        };
+        self.is_running(chat) && !is_waiting
+    }
+
     /// Starts a chat. Its first message waits until the daemon created it.
     pub fn start(
         &mut self,

@@ -185,6 +185,32 @@ fn a_chat_with_open_tools_and_a_request() {
 }
 
 #[test]
+fn a_working_agent_shimmers_in_the_chat_and_the_workspace_list() {
+    let mut screen = Screen::new(170, 24);
+    screen.timeline(&conversation());
+    screen.driver.agent(json!({"status": "running"}));
+    let workspace = json!({
+        "id": "beta", "projectId": "project", "projectDisplayName": "Project",
+        "workspaceDirectory": "/beta", "name": "beta", "status": "running",
+    });
+    let workspace = serde_json::from_value(workspace).unwrap();
+    screen
+        .driver
+        .send(Event::Paseo(PaseoEvent::WorkspaceChanged(workspace)));
+    insta::assert_snapshot!(screen.draw());
+    for text in ["Working", "beta", "First chat"] {
+        let position = screen.find(text);
+        let mut colors = std::collections::HashSet::new();
+        for step in 0..20 {
+            screen.driver.app.shimmer_step = step;
+            screen.draw();
+            colors.insert(screen.terminal.backend().buffer()[position].fg);
+        }
+        assert!(colors.len() > 3, "{text}: {colors:?}");
+    }
+}
+
+#[test]
 fn a_question_with_several_answers() {
     let mut screen = Screen::new(80, 24);
     screen.driver.press("ctrl-a z");

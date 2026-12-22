@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use zaseo_paseo::{Page, Workspace};
+use zaseo_paseo::{Page, Workspace, WorkspaceStatus};
 
 use super::list::ListCursor;
 
@@ -10,8 +10,14 @@ pub enum WorkspaceRow<'a> {
         id: &'a str,
         name: &'a str,
         is_folded: bool,
+        /// One of its workspaces is.
+        is_running: bool,
     },
     Workspace(&'a Workspace),
+}
+
+fn is_running(workspace: &Workspace) -> bool {
+    workspace.status == WorkspaceStatus::Running
 }
 
 #[derive(Debug, Clone, Default)]
@@ -46,6 +52,10 @@ impl Workspaces {
 
     pub fn all(&self) -> impl Iterator<Item = &Workspace> {
         self.entries.iter()
+    }
+
+    pub fn is_any_running(&self) -> bool {
+        self.entries.iter().any(is_running)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -153,6 +163,7 @@ impl Workspaces {
                     .peek()
                     .map_or(project, |workspace| workspace.project_label()),
                 is_folded,
+                is_running: members.clone().any(is_running),
             });
             if !is_folded {
                 rows.extend(members.map(WorkspaceRow::Workspace));

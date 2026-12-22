@@ -39,6 +39,8 @@ pub use mouse::{Hit, HitTarget};
 const NOTICE_LASTS: Duration = Duration::from_secs(6);
 /// Neovims kept running for directories that don't show.
 const MAX_IDLE_EDITORS: usize = 3;
+/// Time between two steps of the light that runs over what is working.
+const SHIMMER_STEP: Duration = Duration::from_millis(80);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Connection {
@@ -82,6 +84,9 @@ pub struct App {
     pub overlay: Option<Overlay>,
     pub notice: Option<Notice>,
     notice_generation: u64,
+    /// How far the light over working chats is.
+    pub shimmer_step: usize,
+    is_shimmering: bool,
     /// What the last draw put where, for the mouse.
     pub hits: Vec<Hit>,
     pressed_keys: Vec<Key>,
@@ -120,6 +125,8 @@ impl App {
             overlay: None,
             notice: None,
             notice_generation: 0,
+            shimmer_step: 0,
+            is_shimmering: false,
             hits: Vec::new(),
             pressed_keys: Vec::new(),
             key_generation: 0,
@@ -164,6 +171,7 @@ impl App {
         let chat = self.shown_chat();
         self.chats.sync_form(&chat);
         self.fit_processes();
+        self.keep_shimmering();
         self.effects.append(&mut self.editor_effects);
         std::mem::take(&mut self.effects)
     }
@@ -177,8 +185,39 @@ impl App {
             Timer::ClearNotice(generation) if generation == self.notice_generation => {
                 self.notice = None;
             }
+            Timer::Shimmer => {
+                self.is_shimmering = false;
+                self.shimmer_step = self.shimmer_step.wrapping_add(1);
+            }
             Timer::KeySequence(_) | Timer::ClearNotice(_) => {}
         }
+    }
+
+    /// Wakes the app for the next step only while something on the screen
+    /// works, so that it sleeps the rest of the time.
+    fn keep_shimmering(&mut self) {
+        if !self.is_shimmering && self.shows_work() {
+            self.is_shimmering = true;
+            self.effects.push(Effect::After {
+                delay: SHIMMER_STEP,
+                timer: Timer::Shimmer,
+            });
+        }
+    }
+
+    fn shows_work(&self) -> bool {
+        if self.connection != Connection::Connected {
+            return false;
+        }
+        let areas = self.areas();
+        let is_in_list = areas.workspaces.is_some() && self.workspaces.is_any_running();
+        let active = self.workspaces.active();
+        let is_in_chat = areas.chat.is_some()
+            && active.is_some_and(|workspace| {
+                let mut tabs = self.chats.tabs(&workspace.id).into_iter();
+                tabs.any(|chat| self.chats.is_working(&chat))
+            });
+        is_in_list || is_in_chat
     }
 
     fn say(&mut self, text: impl Into<String>) {

@@ -782,6 +782,43 @@ fn comments_on_lines_end_up_in_the_draft() {
     assert!(driver.app.root.comments.is_empty());
 }
 
+fn shimmer_count(effects: &[Effect]) -> usize {
+    let is_shimmer = |effect: &&Effect| {
+        matches!(
+            effect,
+            Effect::After {
+                timer: Timer::Shimmer,
+                ..
+            }
+        )
+    };
+    effects.iter().filter(is_shimmer).count()
+}
+
+#[test]
+fn the_app_wakes_up_for_the_light_only_while_an_agent_works() {
+    let mut driver = Driver::connected();
+    driver.agent(json!({"status": "running"}));
+    driver.agent(json!({"status": "running", "title": "Renamed"}));
+    assert_eq!(shimmer_count(&driver.effects), 1, "one timer at a time");
+    driver.effects.clear();
+    driver.send(Event::Timer(Timer::Shimmer));
+    assert_eq!(driver.app.shimmer_step, 1);
+    assert_eq!(shimmer_count(&driver.effects), 1);
+
+    let question = json!([{"id": "p", "name": "Bash", "input": {"command": "ls"}}]);
+    driver.agent(json!({"status": "running", "pendingPermissions": question}));
+    driver.effects.clear();
+    driver.send(Event::Timer(Timer::Shimmer));
+    assert_eq!(shimmer_count(&driver.effects), 0, "waiting for an answer");
+    driver.agent(json!({"status": "running"}));
+    assert_eq!(shimmer_count(&driver.effects), 1);
+    driver.agent(json!({}));
+    driver.effects.clear();
+    driver.send(Event::Timer(Timer::Shimmer));
+    assert_eq!(shimmer_count(&driver.effects), 0);
+}
+
 #[test]
 fn quitting_with_unsaved_files_asks_first() {
     let mut driver = Driver::connected();

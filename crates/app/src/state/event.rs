@@ -66,4 +66,5 @@ pub enum Timer {
     KeySequence(u64),
     Search(u64),
     ClearNotice(u64),
+    Shimmer,
 }

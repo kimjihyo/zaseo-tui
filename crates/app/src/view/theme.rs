@@ -34,6 +34,8 @@ pub(super) const SEARCH_MATCH: Color = hex(0x001C_4A5B);
 pub(super) const CODE: Color = hex(0x00A5_D6FF);
 pub(super) const HEADING: Color = hex(0x0079_C0FF);
 
+pub(super) const SHIMMER: Color = hex(0x00FF_FFFF);
+
 const GRAPH: [Color; 5] = [
     hex(0x00FF_B000),
     hex(0x00DC_267F),
@@ -60,6 +62,19 @@ const ANSI: [Color; 16] = [
     hex(0x0029_B8DB),
     hex(0x00E5_E5E5),
 ];
+
+/// A color this many percent of the way from one to another.
+pub(super) fn blend(from: Color, to: Color, percent: usize) -> Color {
+    let (Color::Rgb(red, green, blue), Color::Rgb(to_red, to_green, to_blue)) = (from, to) else {
+        return from;
+    };
+    let percent = percent.min(100);
+    let mix = |from: u8, to: u8| {
+        let mixed = (usize::from(from) * (100 - percent) + usize::from(to) * percent) / 100;
+        u8::try_from(mixed).unwrap_or(to)
+    };
+    Color::Rgb(mix(red, to_red), mix(green, to_green), mix(blue, to_blue))
+}
 
 pub(super) fn change(change: Change) -> Color {
     match change {

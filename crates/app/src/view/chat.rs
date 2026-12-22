@@ -9,6 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
 use zaseo_paseo::{AgentStatus, Item, PermissionDetail};
 
+use super::shimmer::shimmer;
 use super::text::{cut, printable, span, spread, truncate, wrap};
 use super::{draw_pane, markdown, theme, timeline};
 use crate::state::app::{App, Hit, HitTarget};
@@ -52,15 +53,22 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut His
     let input_height = if is_answering { 0 } else { input_rows + 1 };
     let footer_height = u16::try_from(request_height + input_height).unwrap_or(u16::MAX);
 
-    let [tabs_area, history_area, footer, settings_area] = Layout::vertical([
+    let is_working = app.chats.is_working(&chat);
+    let [tabs_area, history_area, working_area, footer, settings_area] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(MIN_HISTORY),
+        Constraint::Length(u16::from(is_working)),
         Constraint::Max(footer_height),
         Constraint::Length(1),
     ])
     .areas(area);
     draw_tabs(app, frame, tabs_area, &chat);
     draw_history(app, frame, history_area, &chat, cache);
+    if is_working {
+        let style = Style::new().fg(theme::INFO);
+        let text = shimmer(" ◌ Working…", app.shimmer_step, style);
+        frame.render_widget(Line::from(text), working_area);
+    }
     let [request_area, input_area] = Layout::vertical([
         Constraint::Fill(1),
         Constraint::Length(u16::try_from(input_height).unwrap_or(1)),
@@ -103,12 +111,14 @@ fn draw_tabs(app: &mut App, frame: &mut Frame, area: Rect, shown: &ChatId) {
         } else {
             Style::new().fg(theme::DISABLED)
         };
-        let parts = [
-            Span::raw(" "),
-            span(mark, color),
-            Span::styled(label, style),
-            Span::raw(" "),
-        ];
+        let mut parts = vec![Span::raw(" "), span(mark, color)];
+        let label = if app.chats.is_working(&tab) {
+            shimmer(&label, app.shimmer_step, style)
+        } else {
+            vec![Span::styled(label, style)]
+        };
+        parts.extend(label);
+        parts.push(Span::raw(" "));
         let width: usize = parts.iter().map(Span::width).sum();
         let width = u16::try_from(width).unwrap_or_default();
         app.hits.push(Hit {
@@ -242,30 +252,22 @@ fn lay_out(app: &App, chat: &ChatId, width: usize, cache: &mut HistoryCache) -> 
         previous = Some(item);
     }
     cache.entries = used;
-    blocks.extend(ending(app, chat, width));
+    blocks.extend(ending(app, width));
     blocks
 }
 
-/// What goes after the last entry: a plan waiting for approval, and whether
-/// the agent is working.
-fn ending(app: &App, chat: &ChatId, width: usize) -> Vec<Laid> {
-    let mut endings = Vec::new();
+/// A plan waiting for approval goes after the last entry.
+fn ending(app: &App, width: usize) -> Option<Laid> {
     if let Some(form) = &app.chats.form
         && let PermissionDetail::Plan(plan) = &form.detail
     {
-        endings.push(markdown::render(plan, width));
-    }
-    if app.chats.is_running(chat) && app.chats.form.is_none() {
-        endings.push(vec![Line::from(span("◌ Working…", theme::INFO))]);
-    }
-    endings
-        .into_iter()
-        .map(|lines| Laid {
-            lines: Rc::new(lines),
+        return Some(Laid {
+            lines: Rc::new(markdown::render(plan, width)),
             gap: 1,
             tool: None,
-        })
-        .collect()
+        });
+    }
+    None
 }
 
 struct RequestLines {
