@@ -29,6 +29,7 @@ Paseo 데몬이 꺼져 있으면 켜고, 종료해도 데몬은 그대로 둬요
 앞 키는 `ctrl-a`예요. `ctrl-a ?`를 누르면 앱 안에서 전체 목록이 나와요. [docs/keys.md](docs/keys.md)에도 있어요.
 
 - 이동: `ctrl-a h/j/k/l`로 옆 칸, `ctrl-a z`로 이 칸만 크게
+- 새 채팅: `ctrl-a n`, 새 워크스페이스: `ctrl-a N`. 화면의 `+ New chat`, `+ New`를 눌러도 돼요.
 - 패널: `ctrl-a e` 프로젝트, `ctrl-a g` Git, `ctrl-a r` PR, `ctrl-a /` 검색
 - 파일 찾기: `cmd-p` 또는 `ctrl-a p`
 - 명령 찾기: `cmd-shift-p` 또는 `ctrl-a :`

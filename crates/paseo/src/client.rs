@@ -45,6 +45,9 @@ pub enum Event {
     Workspaces(Page<Workspace>),
     WorkspaceChanged(Box<Workspace>),
     WorkspaceRemoved(String),
+    /// Answers a request of this client, unlike the workspaces that others
+    /// make.
+    WorkspaceCreated(Box<Workspace>),
     Agents(Page<Agent>),
     AgentChanged(Box<Agent>),
     AgentRemoved(String),
@@ -279,6 +282,12 @@ fn parse_session_message(kind: &str, payload: Value) -> Option<Event> {
                 payload.get("workspace")?.clone(),
             )?)),
         },
+        "workspace.create.response" => {
+            let workspace = payload.get("workspace").cloned().and_then(decode);
+            workspace
+                .map(Event::WorkspaceCreated)
+                .or_else(|| failure_in(&payload))
+        }
         "agent_update" => match text(&payload, "kind")? {
             "remove" => Some(Event::AgentRemoved(text(&payload, "agentId")?.to_string())),
             _ => Some(Event::AgentChanged(decode(payload.get("agent")?.clone())?)),
@@ -448,6 +457,23 @@ mod tests {
         assert_eq!(
             session_event("workspace_update", json!({"kind": "remove", "id": "w1"})),
             [Event::WorkspaceRemoved("w1".into())]
+        );
+    }
+
+    #[test]
+    fn a_created_workspace_is_told_from_a_refused_one() {
+        let kind = "workspace.create.response";
+        assert!(matches!(
+            session_event(kind, json!({"workspace": workspace("w1", "/a"), "error": null}))
+                .as_slice(),
+            [Event::WorkspaceCreated(workspace)] if workspace.id == "w1"
+        ));
+        let refused = [Event::RequestFailed {
+            message: "nope".into(),
+        }];
+        assert_eq!(
+            session_event(kind, json!({"workspace": null, "error": "nope"})),
+            refused
         );
     }
 

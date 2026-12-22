@@ -11,8 +11,8 @@ pub mod testing;
 pub use client::{Client, Config, Event, LiveItem, connect, is_listening, read_local_credential};
 pub use protocol::{
     Agent, AgentStatus, DiffStat, Model, Page, Permission, PermissionAction, PermissionBehavior,
-    PermissionDetail, Question, QuestionOption, SelectOption, TimelinePage, Usage, Workspace,
-    WorkspaceStatus,
+    PermissionDetail, ProjectKind, Question, QuestionOption, SelectOption, TimelinePage, Usage,
+    Workspace, WorkspaceStatus,
 };
 pub use request::{NewAgent, PermissionResponse, Request};
 pub use timeline::{Item, Timeline, Todo, ToolCall, ToolDetail, ToolStatus};

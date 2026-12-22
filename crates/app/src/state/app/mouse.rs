@@ -36,6 +36,7 @@ pub enum HitTarget {
     CommitMessage,
     SearchField(Field),
     PaneToggle(Pane),
+    Button(Action),
     OverlayRow(usize),
     /// Takes the click so that nothing under it does.
     Overlay,
@@ -134,6 +135,7 @@ impl App {
                 self.root.search.editing = Some(field);
             }
             HitTarget::PaneToggle(pane) => self.toggle_pane(pane),
+            HitTarget::Button(action) => self.run(action),
             HitTarget::OverlayRow(index) => self.click_overlay_row(index),
             HitTarget::Overlay => {}
         }

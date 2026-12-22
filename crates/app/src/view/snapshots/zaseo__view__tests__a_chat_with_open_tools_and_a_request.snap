@@ -3,7 +3,7 @@ source: crates/app/src/view/tests.rs
 expression: screen.draw()
 ---
 ┌ alpha ───────────────────────────────────────────────────────────────────────┐
-│ ? First chat                                                                 │
+│ ? First chat                                                      + New chat │
 │ ▌ 테스트를 돌려줘                                                            │
 │                                                                              │
 │ ▾ Shell cargo test                                                           │

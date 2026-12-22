@@ -27,6 +27,15 @@ pub enum WorkspaceStatus {
     Done,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectKind {
+    #[default]
+    Git,
+    #[serde(other)]
+    Directory,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct DiffStat {
     pub additions: u64,
@@ -42,6 +51,8 @@ pub struct Workspace {
     pub project_display_name: String,
     #[serde(default)]
     pub project_custom_name: Option<String>,
+    #[serde(default)]
+    pub project_kind: ProjectKind,
     #[serde(default)]
     pub project_root_path: String,
     pub workspace_directory: String,

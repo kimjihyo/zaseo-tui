@@ -48,7 +48,7 @@ impl App {
         if is_newline && prompt.takes_lines {
             prompt.text.insert("\n");
         } else if key.code == Code::Enter {
-            if !prompt.text.is_blank() {
+            if !prompt.text.is_blank() || prompt.takes_nothing() {
                 self.submit(prompt.purpose, prompt.text.text().trim().to_string());
             }
             return;
@@ -132,7 +132,8 @@ impl App {
                     self.start_job(Job::RenameEntry { from, to: text });
                 }
             }
-            Purpose::NewWorktree { project_id } => self.create_worktree(project_id, text),
+            Purpose::NewBranch { project_id } => self.create_worktree(project_id, text),
+            Purpose::OpenDirectory => self.create_workspace(&text, None),
             Purpose::Comment {
                 path,
                 first_line,
@@ -159,6 +160,10 @@ impl App {
                     self.activate_workspace(&workspace);
                 }
             }
+            Picked::Project(id) => self.pick_workspace_kind(&id),
+            Picked::NewBranch(project_id) => self.ask_for_branch(project_id),
+            Picked::ProjectDirectory(id) => self.create_in_project(&id),
+            Picked::OtherDirectory => self.ask_for_directory(),
             Picked::Model(id) => self.set_model(id),
             Picked::Thinking(id) => self.set_thinking(id),
             Picked::Mode(id) => self.set_mode(id),

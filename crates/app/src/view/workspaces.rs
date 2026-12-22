@@ -7,12 +7,14 @@ use zaseo_paseo::{Workspace, WorkspaceStatus};
 use super::list::List;
 use super::shimmer::Shimmer;
 use super::text::{bold, cut, span, spread};
-use super::{draw_pane, list, theme};
+use super::{draw_button, draw_pane, list, theme};
+use crate::state::action::Action;
 use crate::state::app::{App, Connection, HitTarget};
 use crate::state::panes::Focus;
 use crate::state::workspaces::WorkspaceRow;
 
 const MARK_WIDTH: usize = 2;
+const NEW_WORKSPACE: &str = " + New ";
 
 pub(super) fn status_mark(status: WorkspaceStatus) -> (&'static str, Color) {
     match status {
@@ -26,7 +28,13 @@ pub(super) fn status_mark(status: WorkspaceStatus) -> (&'static str, Color) {
 
 pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect) {
     let title = Line::from(span(" Workspaces ", theme::TEXT));
+    let border = Rect {
+        width: area.width.saturating_sub(2),
+        height: area.height.min(1),
+        ..area
+    };
     let area = draw_pane(app, frame, area, Focus::Workspaces, title);
+    draw_button(app, frame, border, NEW_WORKSPACE, Action::NewWorkspace);
     let active = app
         .workspaces
         .active()
@@ -36,7 +44,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect) {
     if rows.is_empty() {
         let message = match &app.connection {
             Connection::Connecting => "Connecting to Paseo…".to_string(),
-            Connection::Connected => "No workspaces yet".to_string(),
+            Connection::Connected => "No workspaces yet. Press n to make one.".to_string(),
             Connection::Lost(reason) => format!("Not connected to Paseo: {reason}"),
         };
         list::draw_message(frame, area, &message);

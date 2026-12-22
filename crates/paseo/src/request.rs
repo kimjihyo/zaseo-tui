@@ -80,7 +80,14 @@ pub enum Request {
     },
     CreateWorktree {
         project_id: String,
-        branch: String,
+        /// `None` to let the daemon name it after the first message.
+        branch: Option<String>,
+    },
+    /// A workspace in a directory as it is, next to others that are there.
+    CreateWorkspace {
+        directory: String,
+        /// `None` to find or make the directory's project.
+        project_id: Option<String>,
     },
     ArchiveWorkspace {
         workspace_id: String,
@@ -169,13 +176,19 @@ impl Request {
             Self::ArchiveAgent { agent_id } => {
                 json!({"type": "archive_agent_request", "agentId": agent_id})
             }
-            Self::CreateWorktree { project_id, branch } => json!({
-                "type": "workspace.create.request",
-                "source": {
-                    "kind": "worktree", "projectId": project_id, "action": "branch-off",
-                    "branchName": branch,
-                },
-            }),
+            Self::CreateWorktree { project_id, branch } => create_workspace(
+                json!({"kind": "worktree", "projectId": project_id, "action": "branch-off"}),
+                "branchName",
+                branch.as_deref(),
+            ),
+            Self::CreateWorkspace {
+                directory,
+                project_id,
+            } => create_workspace(
+                json!({"kind": "directory", "path": directory}),
+                "projectId",
+                project_id.as_deref(),
+            ),
             Self::ArchiveWorkspace { workspace_id } => {
                 json!({"type": "archive_workspace_request", "workspaceId": workspace_id})
             }
@@ -184,6 +197,13 @@ impl Request {
             }
         }
     }
+}
+
+fn create_workspace(mut source: Value, key: &str, value: Option<&str>) -> Value {
+    if let (Some(source), Some(value)) = (source.as_object_mut(), value) {
+        source.insert(key.into(), value.into());
+    }
+    json!({"type": "workspace.create.request", "source": source})
 }
 
 fn directory(kind: &str, cursor: &Option<String>, scope: Option<&str>) -> Value {
@@ -283,6 +303,25 @@ mod tests {
         assert!(message.get("permissionRequestId").is_none());
         assert_eq!(message["response"]["updatedInput"]["answers"]["Pick"], "A");
         assert!(message["response"].get("selectedActionId").is_none());
+    }
+
+    #[test]
+    fn a_new_workspace_leaves_unset_choices_to_the_daemon() {
+        let source = |request: Request| request.to_message("r1")["source"].clone();
+        assert_eq!(
+            source(Request::CreateWorktree {
+                project_id: "p".into(),
+                branch: None,
+            }),
+            json!({"kind": "worktree", "projectId": "p", "action": "branch-off"})
+        );
+        assert_eq!(
+            source(Request::CreateWorkspace {
+                directory: "~/code".into(),
+                project_id: Some("p".into()),
+            }),
+            json!({"kind": "directory", "path": "~/code", "projectId": "p"})
+        );
     }
 
     #[test]

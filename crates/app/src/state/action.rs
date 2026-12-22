@@ -41,7 +41,9 @@ pub enum Action {
     InsertNewline,
     LeaveField,
 
-    NewWorktree,
+    NewWorkspace,
+    /// In the project of the selected row.
+    NewWorkspaceHere,
     ArchiveWorkspace,
 
     FocusComposer,

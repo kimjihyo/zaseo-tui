@@ -27,6 +27,7 @@ use ratatui::style::{Style, Stylize as _};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Clear};
 
+use crate::state::action::Action;
 use crate::state::app::{App, Hit, HitTarget};
 use crate::state::panel::Panel;
 use crate::state::panes::Focus;
@@ -90,6 +91,23 @@ fn draw_pane(
         target: HitTarget::Focus(focus),
     });
     inside
+}
+
+/// Draws a word that does something when clicked, at the end of the row.
+fn draw_button(app: &mut App, frame: &mut Frame, row: Rect, text: &'static str, action: Action) {
+    let width = u16::try_from(Line::from(text).width()).unwrap_or_default();
+    let area = Rect {
+        x: row.right().saturating_sub(width),
+        width,
+        height: 1,
+        ..row
+    }
+    .intersection(row);
+    frame.render_widget(text::span(text, theme::ACCENT), area);
+    app.hits.push(Hit {
+        area,
+        target: HitTarget::Button(action),
+    });
 }
 
 fn draw_panel(app: &mut App, frame: &mut Frame, area: Rect) {

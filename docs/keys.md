@@ -30,6 +30,8 @@
 - `ctrl-a #`, `cmd-t`: Go to a symbol in the project
 - `ctrl-a !`, `cmd-M`: Problems in the open files
 - `ctrl-a o`, `cmd-o`: Open another workspace
+- `ctrl-a n`, `cmd-alt-n`: New chat
+- `ctrl-a N`, `cmd-N`: New workspace
 - `cmd-n`: New file
 - `cmd-s`: Save
 - `cmd-S`: Save under another name
@@ -116,7 +118,7 @@
 ## Workspace list
 
 - `o`, `enter`: Open the workspace, or fold the project
-- `n`: New workspace on its own branch
+- `n`: New workspace in this project
 - `x`: Archive the workspace
 
 ## Chat history

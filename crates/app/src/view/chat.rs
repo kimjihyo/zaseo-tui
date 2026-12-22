@@ -14,7 +14,8 @@ use zaseo_paseo::{AgentStatus, Item, PermissionDetail};
 use super::markdown::{self, PictureLine, Rendered};
 use super::shimmer::shimmer;
 use super::text::{count, cut, input_rows, printable, span, spread, truncate, wrap};
-use super::{draw_pane, picture, theme, timeline};
+use super::{draw_button, draw_pane, picture, theme, timeline};
+use crate::state::action::Action;
 use crate::state::app::{App, Hit, HitTarget};
 use crate::state::chats::ChatId;
 use crate::state::panes::Focus;
@@ -25,6 +26,7 @@ use crate::state::transcript::{Entry, Place, Row, arrange};
 
 const MAX_INPUT_ROWS: usize = 10;
 const MAX_TAB_WIDTH: usize = 24;
+const NEW_CHAT: &str = " + New chat ";
 /// Rows the history keeps however tall the input gets.
 const MIN_HISTORY: u16 = 3;
 /// A blank row and the text, which stay however far the history is scrolled.
@@ -126,6 +128,12 @@ fn draw_tabs(app: &mut App, frame: &mut Frame, area: Rect, shown: &ChatId) {
         Some(workspace) => workspace.id.clone(),
         None => return,
     };
+    let row = area;
+    let button_width = u16::try_from(NEW_CHAT.width()).unwrap_or_default();
+    let area = Rect {
+        width: row.width.saturating_sub(button_width),
+        ..row
+    };
     let mut spans = Vec::new();
     let mut column = area.x;
     for tab in app.chats.tabs(&workspace_id) {
@@ -167,6 +175,7 @@ fn draw_tabs(app: &mut App, frame: &mut Frame, area: Rect, shown: &ChatId) {
         spans.extend(parts);
     }
     frame.render_widget(Line::from(cut(spans, usize::from(area.width))), area);
+    draw_button(app, frame, row, NEW_CHAT, Action::NewChat);
 }
 
 fn draw_history(

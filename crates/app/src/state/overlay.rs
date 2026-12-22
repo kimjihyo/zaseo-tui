@@ -41,6 +41,13 @@ pub struct Prompt {
     pub purpose: Purpose,
 }
 
+impl Prompt {
+    /// Whether nothing typed is an answer too.
+    pub fn takes_nothing(&self) -> bool {
+        matches!(self.purpose, Purpose::NewBranch { .. })
+    }
+}
+
 /// What the typed text is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Purpose {
@@ -48,9 +55,10 @@ pub enum Purpose {
     RenameEntry {
         from: String,
     },
-    NewWorktree {
+    NewBranch {
         project_id: String,
     },
+    OpenDirectory,
     Comment {
         path: String,
         first_line: u32,
@@ -76,6 +84,13 @@ pub enum Picked {
     /// An index into the shortcuts.
     Command(usize),
     Workspace(String),
+    /// The project of a new workspace.
+    Project(String),
+    /// A new workspace on a branch of its own.
+    NewBranch(String),
+    /// A new workspace in the project's own directory.
+    ProjectDirectory(String),
+    OtherDirectory,
     Model(String),
     Thinking(String),
     Mode(String),

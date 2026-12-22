@@ -1093,6 +1093,104 @@ fn another_workspace_opens_from_a_list() {
     assert_eq!(driver.app.root_path, PathBuf::from("/beta"));
 }
 
+fn created(driver: &mut Driver, id: &str, directory: &str) {
+    let workspace = serde_json::from_value(json!({
+        "id": id, "projectId": "project", "workspaceDirectory": directory, "name": id,
+    }));
+    let created = PaseoEvent::WorkspaceCreated(workspace.unwrap());
+    driver.send(Event::Paseo(created));
+}
+
+#[test]
+fn a_new_workspace_is_made_from_anywhere_and_shown() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a l ctrl-a N");
+    assert_eq!(labels(&driver), ["Project", "Another directory…"]);
+    driver.press("enter");
+    assert_eq!(
+        labels(&driver),
+        ["On a new branch", "In the project's directory"]
+    );
+    driver.press("enter");
+    let worktree = |branch: Option<&str>| {
+        [Request::CreateWorktree {
+            project_id: "project".into(),
+            branch: branch.map(Into::into),
+        }]
+    };
+    assert_eq!(
+        requests(&driver.press("f i x enter")),
+        worktree(Some("fix"))
+    );
+
+    driver.press("ctrl-a N enter enter");
+    let unnamed = driver.press("enter");
+    assert_eq!(requests(&unnamed), worktree(None), "the daemon names it");
+
+    created(&mut driver, "gamma", "/gamma");
+    assert_eq!(driver.app.root_path, PathBuf::from("/gamma"));
+    assert_eq!(driver.app.panes.focus(), Focus::Composer);
+    driver.type_text("hi");
+    let started = requests(&driver.press("enter"));
+    assert!(
+        matches!(started.as_slice(), [Request::CreateAgent(agent)] if agent.workspace_id == "gamma"),
+        "{started:?}"
+    );
+}
+
+#[test]
+fn a_new_workspace_can_be_in_any_directory() {
+    let mut driver = Driver::connected();
+    let directory = |effects: Vec<Effect>| match requests(&effects).as_slice() {
+        [
+            Request::CreateWorkspace {
+                directory,
+                project_id: None,
+            },
+        ] => directory.clone(),
+        other => panic!("{other:?}"),
+    };
+    driver.press("ctrl-a N down enter");
+    driver.type_text("other");
+    assert_eq!(directory(driver.press("enter")), "/other");
+    driver.press("ctrl-a N down enter cmd-a");
+    driver.type_text("~/code");
+    assert_eq!(directory(driver.press("enter")), "~/code");
+
+    let mut empty = Driver::new();
+    empty.send(Event::Paseo(PaseoEvent::Connected));
+    empty.press("ctrl-a N");
+    assert!(matches!(empty.app.overlay, Some(Overlay::Prompt(_))));
+}
+
+#[test]
+fn a_project_without_git_gets_its_workspace_at_once() {
+    let mut driver = Driver::connected();
+    let notes = json!({
+        "id": "notes", "projectId": "notes", "projectKind": "non_git",
+        "projectRootPath": "/notes", "workspaceDirectory": "/notes",
+    });
+    let notes = serde_json::from_value(notes).unwrap();
+    driver.send(Event::Paseo(PaseoEvent::WorkspaceChanged(notes)));
+    driver.press("ctrl-a h");
+    assert_eq!(driver.app.panes.focus(), Focus::Workspaces);
+    assert_eq!(
+        requests(&driver.press("G n")),
+        [Request::CreateWorkspace {
+            directory: "/notes".into(),
+            project_id: Some("notes".into()),
+        }]
+    );
+}
+
+#[test]
+fn a_new_chat_opens_from_any_pane() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a l ctrl-a n");
+    assert!(matches!(driver.app.shown_chat(), ChatId::New { .. }));
+    assert_eq!(driver.app.panes.focus(), Focus::Composer);
+}
+
 #[test]
 fn the_editor_knows_every_command_that_has_a_shortcut() {
     let source = include_str!("../../../../../nvim/lua/zaseo/commands.lua");

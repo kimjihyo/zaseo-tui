@@ -48,6 +48,27 @@ impl Workspaces {
         self.entries.iter()
     }
 
+    /// One workspace of each project, in the order the daemon lists them.
+    pub fn projects(&self) -> Vec<&Workspace> {
+        let mut projects: Vec<&Workspace> = Vec::new();
+        for workspace in &self.entries {
+            if !projects
+                .iter()
+                .any(|known| known.project_id == workspace.project_id)
+            {
+                projects.push(workspace);
+            }
+        }
+        projects
+    }
+
+    /// One workspace of the project, which says all about the project too.
+    pub fn project(&self, id: &str) -> Option<&Workspace> {
+        self.entries
+            .iter()
+            .find(|workspace| workspace.project_id == id)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -133,28 +154,19 @@ impl Workspaces {
 
     /// Projects in the order the daemon lists them, each with its workspaces.
     pub fn rows(&self) -> Vec<WorkspaceRow<'_>> {
-        let mut projects: Vec<&str> = Vec::new();
-        for workspace in &self.entries {
-            if !projects.contains(&workspace.project_id.as_str()) {
-                projects.push(&workspace.project_id);
-            }
-        }
+        let projects = self.projects();
         let mut rows = Vec::with_capacity(projects.len() + self.entries.len());
         for project in projects {
-            let is_folded = self.folded.contains(project);
-            let mut members = self
-                .entries
-                .iter()
-                .filter(|workspace| workspace.project_id == project)
-                .peekable();
+            let id = project.project_id.as_str();
+            let is_folded = self.folded.contains(id);
             rows.push(WorkspaceRow::Project {
-                id: project,
-                name: members
-                    .peek()
-                    .map_or(project, |workspace| workspace.project_label()),
+                id,
+                name: project.project_label(),
                 is_folded,
             });
             if !is_folded {
+                let members = self.entries.iter();
+                let members = members.filter(|workspace| workspace.project_id == id);
                 rows.extend(members.map(WorkspaceRow::Workspace));
             }
         }

@@ -29,6 +29,7 @@ impl App {
                 self.workspaces.upsert(*workspace);
                 self.find_workspace();
             }
+            PaseoEvent::WorkspaceCreated(workspace) => self.enter_new_workspace(*workspace),
             PaseoEvent::WorkspaceRemoved(id) => self.workspaces.remove(&id),
             PaseoEvent::Agents(page) => {
                 let cursor = page.next_cursor.clone();

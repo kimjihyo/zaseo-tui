@@ -3,7 +3,7 @@ source: crates/app/src/view/tests.rs
 expression: screen.draw()
 ---
 ┌ alpha ───────────────────────────────────────────────────┐
-│ ◌ First chat                                             │
+│ ◌ First chat                                  + New chat │
 │ ▌ Fix it                                                 │
 │                                                          │
 │ ▾ Edited 1 file and ran 2 commands                       │

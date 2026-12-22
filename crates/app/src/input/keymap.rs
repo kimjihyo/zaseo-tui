@@ -116,6 +116,8 @@ pub const BINDINGS: &[Binding] = &[
     bind(Context::Global, "ctrl-a #, cmd-t", FindWorkspaceSymbol, "Go to a symbol in the project"),
     bind(Context::Global, "ctrl-a !, cmd-M", ShowProblems, "Problems in the open files"),
     bind(Context::Global, "ctrl-a o, cmd-o", PickWorkspace, "Open another workspace"),
+    bind(Context::Global, "ctrl-a n, cmd-alt-n", NewChat, "New chat"),
+    bind(Context::Global, "ctrl-a N, cmd-N", NewWorkspace, "New workspace"),
     bind(Context::Global, "cmd-n", NewFile, "New file"),
     bind(Context::Global, "cmd-s", Edit("save"), "Save"),
     bind(Context::Global, "cmd-S", SaveAs, "Save under another name"),
@@ -198,7 +200,7 @@ pub const BINDINGS: &[Binding] = &[
     bind(Context::Editor, "cmd-alt-r, cmd-k r", Edit("reveal_in_finder"), "Show the file in Finder"),
 
     bind(Context::Workspaces, "o, enter", OpenRow, "Open the workspace, or fold the project"),
-    bind(Context::Workspaces, "n", NewWorktree, "New workspace on its own branch"),
+    bind(Context::Workspaces, "n", NewWorkspaceHere, "New workspace in this project"),
     bind(Context::Workspaces, "x", ArchiveWorkspace, "Archive the workspace"),
 
     bind(Context::History, "i, enter", FocusComposer, "Write a message"),

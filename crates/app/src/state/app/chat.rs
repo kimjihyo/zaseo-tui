@@ -190,8 +190,8 @@ impl App {
     fn show_new_chat(&mut self) {
         if let Some(workspace_id) = self.active_workspace_id() {
             self.show_chat(ChatId::New { workspace_id });
-            self.panes.focus_on(Focus::Composer);
         }
+        self.panes.focus_on(Focus::Composer);
     }
 
     fn ask_to_archive_chat(&mut self) {
