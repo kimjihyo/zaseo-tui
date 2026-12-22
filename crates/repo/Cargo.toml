@@ -10,9 +10,14 @@ workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
+globset = "0.4.22"
+grep-matcher = "0.1.10"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
 ignore = "0.4.35"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+trash = "5.4.2"
 
 [dev-dependencies]
 tempfile = "3.27.0"
