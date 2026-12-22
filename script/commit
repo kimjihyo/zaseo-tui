@@ -1,0 +1,8 @@
+#!/bin/sh
+# Formats, then commits everything staged or not. The hook runs the checks.
+set -eu
+cd "$(dirname "$0")/.."
+cargo fmt --all
+git add -A
+git commit -q -m "$1"
+git log --oneline -1
