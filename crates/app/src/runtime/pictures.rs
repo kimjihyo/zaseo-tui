@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::{Cursor, Read as _, Write, stdout};
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::{Context as _, Result, ensure};
 use base64::Engine as _;
@@ -55,7 +56,11 @@ pub(super) fn is_picture(path: &Path) -> bool {
         && image::guess_format(&start).is_ok()
 }
 
+/// The newest picture the terminal has.
+static LAST_ID: AtomicU32 = AtomicU32::new(0);
+
 pub(super) fn keep(id: u32, picture: &LoadedPicture) {
+    LAST_ID.fetch_max(id, Ordering::Relaxed);
     write(&keep_sequence(id, &picture.png));
 }
 
@@ -69,6 +74,13 @@ pub(super) fn place(Placement { id, grid }: Placement) {
 
 pub(super) fn forget(id: u32) {
     write(&format!("\x1b_Ga=d,d=I,q=2,i={id}\x1b\\"));
+}
+
+/// Frees the memory the terminal would otherwise use until its tab closes.
+pub(super) fn forget_all() {
+    for id in 1..=LAST_ID.swap(0, Ordering::Relaxed) {
+        forget(id);
+    }
 }
 
 fn write(sequence: &str) {

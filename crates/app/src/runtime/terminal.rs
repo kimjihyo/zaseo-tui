@@ -183,6 +183,7 @@ fn map_iterm_keys(mappings: &serde_json::Value) -> std::io::Result<()> {
 
 /// Undoes everything, as far as the terminal still listens.
 fn give_back() {
+    pictures::forget_all();
     if is_iterm() {
         map_iterm_keys(&serde_json::json!({})).ok();
     }
