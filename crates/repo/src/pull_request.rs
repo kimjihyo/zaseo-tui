@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::diff::{FileDiff, parse_diff};
+use crate::place::Place;
 use crate::process::{git, login_shell};
 
 const FIELDS: &str = "number,title,url,state,isDraft,reviewDecision,headRefName,baseRefName,additions,deletions,changedFiles";
@@ -147,7 +148,12 @@ pub fn load_overview(root: &Path) -> Result<PullRequestOverview> {
 
 pub fn load_pull_request_files(root: &Path, number: u64) -> Result<Vec<FileDiff>> {
     let output = login_shell("gh", root, &["pr", "diff", &number.to_string()])?;
-    Ok(parse_diff(&output))
+    let place = Place::of(root)?;
+    let mut files = parse_diff(&output);
+    for file in &mut files {
+        file.path = place.localize(&file.path);
+    }
+    Ok(files)
 }
 
 fn view_pull_request(root: &Path) -> Result<Option<PullRequest>> {

@@ -7,6 +7,7 @@ mod files;
 mod git;
 mod graph;
 mod history;
+mod place;
 mod process;
 mod pull_request;
 mod search;

@@ -22,7 +22,13 @@ pub fn stage_all(root: &Path) -> Result<()> {
 }
 
 pub fn unstage_all(root: &Path) -> Result<()> {
-    unstage(root, &[".".to_string()])
+    let command: &[&str] = if has_commits(root) {
+        &["reset", "--quiet", "HEAD"]
+    } else {
+        &["rm", "--cached", "--quiet", "-r"]
+    };
+    let from_the_top = ["--", ":/"];
+    git(root, &[command, &from_the_top].concat()).map(drop)
 }
 
 /// Commits what is staged, or every tracked change when nothing is, as Zed
@@ -135,6 +141,42 @@ mod tests {
         assert_eq!(staging(&repo), []);
         let restored = std::fs::read_to_string(repo.path().join("a.rs")).unwrap();
         assert_eq!(restored, "1\n");
+    }
+
+    #[test]
+    fn a_directory_inside_the_repository_works_like_its_top() {
+        let repo = TestRepo::new();
+        let files = [("web/src/a.ts", "1\n"), ("api/b.rs", "1\n")];
+        let first = repo.commit("base", &files);
+        repo.write("web/src/a.ts", "2\n");
+        repo.write("api/b.rs", "2\n");
+        repo.write("web/new.ts", "new\n");
+        let web = repo.path().join("web");
+        let entries = || load_status(&web).unwrap().unwrap().entries;
+        let paths: Vec<String> = entries().into_iter().map(|entry| entry.path).collect();
+        assert_eq!(paths, ["../api/b.rs", "new.ts", "src/a.ts"]);
+        for entry in entries() {
+            let diff = crate::worktree_diff(&web, &entry).unwrap();
+            assert_eq!((diff.path, diff.additions), (entry.path, 1));
+        }
+
+        stage(&web, &paths).unwrap();
+        assert!(entries().iter().all(|it| it.staging == Staging::Staged));
+        unstage(&web, &paths).unwrap();
+        assert!(entries().iter().all(|it| it.staging == Staging::Unstaged));
+        stage_all(&web).unwrap();
+        unstage_all(&web).unwrap();
+        assert!(entries().iter().all(|it| it.staging == Staging::Unstaged));
+
+        restore(&web, &entries()[0]).unwrap();
+        assert_eq!(repo.read("api/b.rs"), "1\n");
+        let second = repo.commit("next", &[]);
+        let files = crate::commit_files(&web, Some(&first), &second).unwrap();
+        assert_eq!(files[1].path, "src/a.ts");
+        for file in files {
+            let diff = crate::commit_file_diff(&web, Some(&first), &second, &file.path).unwrap();
+            assert_eq!((diff.path, diff.additions), (file.path, 1));
+        }
     }
 
     #[test]

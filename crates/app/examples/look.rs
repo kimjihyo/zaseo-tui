@@ -7,6 +7,9 @@
 //! Each argument after the directory is typed as is, with a pause after it.
 //! `^x` is ctrl-x. The screen is printed at the end. `COLUMNS`, `LINES` and
 //! `PAUSE_MS` change the size and the pauses.
+//!
+//! It stays away from the daemon, as keys that miss their target could send a
+//! message to a real agent. `LIVE=1` connects, with the user's settings.
 #![allow(clippy::print_stdout)]
 
 use std::io::{Read as _, Write as _};
@@ -57,6 +60,14 @@ fn main() -> Result<()> {
     let mut command = CommandBuilder::new(program);
     command.arg(std::fs::canonicalize(directory)?);
     command.env("TERM", "xterm-256color");
+    let home = std::env::temp_dir().join(format!("zaseo-look-{}", std::process::id()));
+    if std::env::var_os("LIVE").is_none() {
+        std::fs::create_dir_all(home.join("zaseo"))?;
+        let settings = "[paseo]\naddress = \"127.0.0.1:1\"\nstarts_daemon = false\n";
+        std::fs::write(home.join("zaseo/config.toml"), settings)?;
+        command.env("XDG_CONFIG_HOME", &home);
+        command.env("XDG_STATE_HOME", &home);
+    }
     let mut child = pair.slave.spawn_command(command)?;
     drop(pair.slave);
     let writer = Arc::new(Mutex::new(pair.master.take_writer()?));

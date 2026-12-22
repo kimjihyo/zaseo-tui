@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 
 use crate::graph::{GraphBuilder, GraphColor, GraphRow};
+use crate::place::Place;
 use crate::process::git;
 use crate::status::Change;
 
@@ -157,12 +158,13 @@ pub fn commit_files(root: &Path, parent: Option<&str>, sha: &str) -> Result<Vec<
         root,
         &["diff", "--name-status", "--no-renames", "-z", base, sha],
     )?;
+    let place = Place::of(root)?;
     let mut fields = output.split('\0');
     let mut files = Vec::new();
     while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
         let change = status.chars().next().and_then(Change::from_letter);
         files.push(ChangedFile {
-            path: path.to_string(),
+            path: place.localize(path),
             change: change.unwrap_or(Change::Modified),
         });
     }

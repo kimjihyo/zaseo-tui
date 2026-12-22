@@ -2,6 +2,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::place::Place;
 use crate::process::git;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +82,15 @@ pub fn load_status(root: &Path) -> Result<Option<Status>> {
             "-z",
         ],
     )?;
-    Ok(Some(parse(&output)))
+    let mut status = parse(&output);
+    let place = Place::of(root)?;
+    for entry in &mut status.entries {
+        entry.path = place.localize(&entry.path);
+    }
+    status
+        .entries
+        .sort_by(|left, right| left.path.cmp(&right.path));
+    Ok(Some(status))
 }
 
 fn parse(output: &str) -> Status {
@@ -113,9 +122,6 @@ fn parse(output: &str) -> Status {
             _ => {}
         }
     }
-    status
-        .entries
-        .sort_by(|left, right| left.path.cmp(&right.path));
     status
 }
 
@@ -217,8 +223,8 @@ mod tests {
         assert_eq!(
             summary(&status),
             [
-                ('!', Staging::Unstaged, "clash.rs"),
                 ('R', Staging::Staged, "new name.rs"),
+                ('!', Staging::Unstaged, "clash.rs"),
             ]
         );
     }

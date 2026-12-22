@@ -69,15 +69,20 @@ pub fn commit_file_diff(
     Ok(single(parse_diff(&output), path, Change::Modified))
 }
 
+/// `path` starts at the directory, unlike the one in git's output.
 fn single(diffs: Vec<FileDiff>, path: &str, change: Change) -> FileDiff {
-    diffs.into_iter().next().unwrap_or_else(|| FileDiff {
-        path: path.to_string(),
+    let diff = diffs.into_iter().next().unwrap_or_else(|| FileDiff {
+        path: String::new(),
         change,
         is_binary: false,
         additions: 0,
         deletions: 0,
         lines: Vec::new(),
-    })
+    });
+    FileDiff {
+        path: path.to_string(),
+        ..diff
+    }
 }
 
 /// Reads git's unified diff of any number of files.
