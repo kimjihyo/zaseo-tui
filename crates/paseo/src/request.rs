@@ -92,6 +92,10 @@ pub enum Request {
     ArchiveWorkspace {
         workspace_id: String,
     },
+    /// Also stops an archive that is still going on.
+    UndoArchive {
+        workspace_id: String,
+    },
     ClearAttention {
         agent_id: String,
     },
@@ -148,9 +152,7 @@ impl Request {
                 "type": "send_agent_message_request", "agentId": agent_id, "text": text,
                 "messageId": message_id,
             }),
-            Self::Interrupt { agent_id } => {
-                json!({"type": "cancel_agent_request", "agentId": agent_id})
-            }
+            Self::Interrupt { agent_id } => to_agent("cancel_agent_request", agent_id),
             Self::Respond {
                 agent_id,
                 permission_id,
@@ -173,9 +175,7 @@ impl Request {
                 "type": "set_agent_mode_request", "agentId": agent_id, "modeId": mode_id,
             }),
             Self::CreateAgent(agent) => create_agent(agent),
-            Self::ArchiveAgent { agent_id } => {
-                json!({"type": "archive_agent_request", "agentId": agent_id})
-            }
+            Self::ArchiveAgent { agent_id } => to_agent("archive_agent_request", agent_id),
             Self::CreateWorktree { project_id, branch } => create_workspace(
                 json!({"kind": "worktree", "projectId": project_id, "action": "branch-off"}),
                 "branchName",
@@ -192,11 +192,16 @@ impl Request {
             Self::ArchiveWorkspace { workspace_id } => {
                 json!({"type": "archive_workspace_request", "workspaceId": workspace_id})
             }
-            Self::ClearAttention { agent_id } => {
-                json!({"type": "clear_agent_attention", "agentId": agent_id})
+            Self::UndoArchive { workspace_id } => {
+                json!({"type": "workspace.archive.undo.request", "workspaceId": workspace_id})
             }
+            Self::ClearAttention { agent_id } => to_agent("clear_agent_attention", agent_id),
         }
     }
+}
+
+fn to_agent(kind: &str, agent_id: &str) -> Value {
+    json!({"type": kind, "agentId": agent_id})
 }
 
 fn create_workspace(mut source: Value, key: &str, value: Option<&str>) -> Value {

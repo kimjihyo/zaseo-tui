@@ -405,6 +405,22 @@ fn a_working_agent_shimmers_in_the_chat_and_the_workspace_list() {
 }
 
 #[test]
+fn the_selected_workspace_has_a_button_to_archive_it() {
+    let mut screen = Screen::new(170, 24);
+    screen.click("×");
+    let drawn = screen.draw();
+    assert!(drawn.contains("Archive alpha and its chats?"), "{drawn}");
+    screen.driver.press("n");
+    let archiving = serde_json::from_value(json!({
+        "id": "alpha", "projectId": "project", "workspaceDirectory": "/alpha", "name": "alpha",
+        "archivingAt": "2026-01-01T00:00:00Z",
+    }));
+    let archiving = PaseoEvent::WorkspaceChanged(archiving.unwrap());
+    screen.driver.send(Event::Paseo(archiving));
+    assert!(screen.draw().contains("archiving…"));
+}
+
+#[test]
 fn dragging_over_a_chat_copies_the_text_as_it_was_written() {
     let mut screen = Screen::new(170, 30);
     let user = json!({"type": "user_message", "text": "Please look at the 한글 text that is long", "messageId": "u"});

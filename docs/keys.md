@@ -32,6 +32,8 @@
 - `ctrl-a o`, `cmd-o`: Open another workspace
 - `ctrl-a n`, `cmd-alt-n`: New chat
 - `ctrl-a N`, `cmd-N`: New workspace
+- `ctrl-a X`, `shift-cmd-backspace`: Archive the workspace
+- `ctrl-a u`: Bring back the workspace archived last
 - `cmd-n`: New file
 - `cmd-s`: Save
 - `cmd-S`: Save under another name
@@ -120,6 +122,7 @@
 - `o`, `enter`: Open the workspace, or fold the project
 - `n`: New workspace in this project
 - `x`: Archive the workspace
+- `u`, `cmd-z`: Bring back the workspace archived last
 
 ## Chat history
 

@@ -44,6 +44,9 @@ pub enum Effect {
         width: u16,
         height: u16,
     },
+    StopShell {
+        root: PathBuf,
+    },
     ShellInput {
         root: PathBuf,
         bytes: Vec<u8>,

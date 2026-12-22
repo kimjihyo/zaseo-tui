@@ -30,7 +30,9 @@ impl App {
                 self.find_workspace();
             }
             PaseoEvent::WorkspaceCreated(workspace) => self.enter_new_workspace(*workspace),
-            PaseoEvent::WorkspaceRemoved(id) => self.workspaces.remove(&id),
+            PaseoEvent::WorkspaceRemoved(id) => self.remove_workspace(&id),
+            PaseoEvent::WorkspaceArchived(id) => self.report_archived(&id),
+            PaseoEvent::ArchiveUndone(id) => self.return_to_workspace(&id),
             PaseoEvent::Agents(page) => {
                 let cursor = page.next_cursor.clone();
                 if self.chats.apply_page(page) {
@@ -90,7 +92,9 @@ impl App {
         }
         let directory = self.root_path.display().to_string();
         let here = self.workspaces.for_directory(&directory);
-        let fallback = self.workspaces.first().filter(|_| !self.is_root_chosen);
+        // A chosen directory stays, unless it was that of a workspace now gone.
+        let is_free = !self.is_root_chosen || self.workspaces.is_active_gone();
+        let fallback = self.workspaces.first().filter(|_| is_free);
         if let Some(workspace) = here.or(fallback).cloned() {
             self.activate_workspace(&workspace);
         }

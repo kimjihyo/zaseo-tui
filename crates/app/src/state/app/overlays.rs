@@ -118,7 +118,7 @@ impl App {
                 self.ask_daemon(Request::ArchiveAgent { agent_id });
             }
             Confirmed::ArchiveWorkspace(workspace_id) => {
-                self.ask_daemon(Request::ArchiveWorkspace { workspace_id });
+                self.archive_workspace(&workspace_id);
             }
             Confirmed::SubmitStack => self.run_stack("Submitting", StackCommand::Submit),
         }

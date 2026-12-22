@@ -44,7 +44,9 @@ pub enum Action {
     NewWorkspace,
     /// In the project of the selected row.
     NewWorkspaceHere,
+    /// The selected one in the list, and the open one elsewhere.
     ArchiveWorkspace,
+    UndoArchive,
 
     FocusComposer,
     FocusHistory,

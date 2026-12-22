@@ -103,6 +103,8 @@ pub struct App {
     session_id: String,
     settings_path: PathBuf,
     sent_messages: u64,
+    /// Workspaces archived from here, most recent last.
+    archived: Vec<Workspace>,
     is_root_chosen: bool,
     effects: Vec<Effect>,
     /// Goes out after Neovim was started for it.
@@ -145,6 +147,7 @@ impl App {
             session_id,
             settings_path,
             sent_messages: 0,
+            archived: Vec::new(),
             is_root_chosen,
             effects: Vec::new(),
             editor_effects: Vec::new(),
@@ -368,6 +371,18 @@ impl App {
                 self.effects.push(Effect::StopEditor { root: path });
             }
         }
+    }
+
+    /// Ends what runs in a directory that is deleted. Made again, it would not
+    /// be the one they are in.
+    fn forget_root(&mut self, path: &Path) {
+        if self.other_roots.remove(path).is_none() {
+            return;
+        }
+        self.recent_roots.retain(|recent| recent != path);
+        let root = path.to_path_buf();
+        self.effects.push(Effect::StopEditor { root: root.clone() });
+        self.effects.push(Effect::StopShell { root });
     }
 
     /// Loads what the panel shows if it hasn't been yet.

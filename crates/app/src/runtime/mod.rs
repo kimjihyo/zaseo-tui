@@ -192,6 +192,7 @@ impl World {
                 width,
                 height,
             } => self.processes.start_shell(root, width, height),
+            Effect::StopShell { root } => self.processes.stop_shell(&root),
             Effect::ShellInput { root, bytes } => self.processes.write_to_shell(&root, bytes),
             Effect::ResizeShell {
                 root,

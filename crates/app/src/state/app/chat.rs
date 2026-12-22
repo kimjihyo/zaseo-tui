@@ -227,6 +227,10 @@ impl App {
             self.complain("Not connected to Paseo");
             return;
         }
+        if self.workspaces.is_active_gone() {
+            self.complain("No workspace is open · ctrl-a N makes one");
+            return;
+        }
         match chat.clone() {
             ChatId::Agent(agent_id) => {
                 self.chats.draft_mut(&chat).take();

@@ -12,7 +12,7 @@ pub use client::{Client, Config, Event, LiveItem, connect, is_listening, read_lo
 pub use protocol::{
     Agent, AgentStatus, DiffStat, Model, Page, Permission, PermissionAction, PermissionBehavior,
     PermissionDetail, ProjectKind, Question, QuestionOption, SelectOption, TimelinePage, Usage,
-    Workspace, WorkspaceStatus,
+    Workspace, WorkspaceKind, WorkspaceStatus,
 };
 pub use request::{NewAgent, PermissionResponse, Request};
 pub use timeline::{Item, Timeline, Todo, ToolCall, ToolDetail, ToolStatus};

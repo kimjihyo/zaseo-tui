@@ -89,6 +89,47 @@ async fn a_new_workspace_shows_once_the_daemon_made_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_archived_workspace_comes_back() {
+    let mut zaseo = Zaseo::start().await;
+    zaseo.see("demo-chat").await;
+    let directory = zaseo.home.path().join("other");
+    std::fs::create_dir(&directory).unwrap();
+    let other = workspace("other-space", directory.to_str().unwrap());
+    let update = json!({"kind": "upsert", "workspace": other});
+    zaseo.daemon.send("workspace_update", &update);
+    zaseo.see("other-space").await;
+
+    zaseo.type_text(&format!("{PREFIX}X"));
+    zaseo.see("Archive demo-space and its chats?").await;
+    zaseo.type_text("y");
+    let request = zaseo.daemon.next_request("archive_workspace_request").await;
+    assert_eq!(request["workspaceId"], "demo-space");
+    let removed = json!({"kind": "remove", "id": "demo-space"});
+    zaseo.daemon.send("workspace_update", &removed);
+    let done = json!({"workspaceId": "demo-space", "archivedAt": "now", "error": null});
+    zaseo
+        .daemon
+        .respond(&request, "archive_workspace_response", done);
+    zaseo.see("Archived demo-space").await;
+    zaseo.see("Write a message to start a chat.").await;
+
+    zaseo.type_text(&format!("{PREFIX}u"));
+    let request = zaseo
+        .daemon
+        .next_request("workspace.archive.undo.request")
+        .await;
+    let back = workspace("demo-space", zaseo.repo.path().to_str().unwrap());
+    let update = json!({"kind": "upsert", "workspace": back});
+    zaseo.daemon.send("workspace_update", &update);
+    let done = json!({"workspaceId": "demo-space", "accepted": true, "error": null});
+    zaseo
+        .daemon
+        .respond(&request, "workspace.archive.undo.response", done);
+    zaseo.see("demo-space is back").await;
+    zaseo.see("demo-chat").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_picture_in_a_message_goes_to_the_terminal() {
     let mut zaseo = Zaseo::start().await;
     let path = zaseo.repo.path().join("shot.png");

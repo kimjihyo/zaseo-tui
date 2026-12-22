@@ -9,12 +9,14 @@ use super::shimmer::Shimmer;
 use super::text::{bold, cut, span, spread};
 use super::{draw_button, draw_pane, list, theme};
 use crate::state::action::Action;
-use crate::state::app::{App, Connection, HitTarget};
+use crate::state::app::{App, Connection, Hit, HitTarget};
 use crate::state::panes::Focus;
 use crate::state::workspaces::WorkspaceRow;
 
 const MARK_WIDTH: usize = 2;
 const NEW_WORKSPACE: &str = " + New ";
+const ARCHIVE: &str = " ×";
+const ARCHIVE_WIDTH: usize = 2;
 
 pub(super) fn status_mark(status: WorkspaceStatus) -> (&'static str, Color) {
     match status {
@@ -56,6 +58,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect) {
         .all()
         .filter(|workspace| app.is_workspace_working(workspace))
         .collect();
+    let selected = cursor.selected().min(rows.len() - 1);
     let mut hits = std::mem::take(&mut app.hits);
     list::draw(
         frame,
@@ -74,30 +77,68 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect) {
                 is_folded,
             }) => {
                 let is_working = working.iter().any(|it| it.project_id == *id);
-                let chevron = if *is_folded { "▸ " } else { "▾ " };
-                let name = bold(name.to_string(), theme::MUTED);
-                let mut spans = vec![span(chevron, theme::MUTED)];
                 // Unfolded, the workspace itself shows it.
-                if *is_folded && is_working {
-                    let light = Shimmer::new(step, width);
-                    spans.extend(light.light(&name.content, MARK_WIDTH, name.style));
-                } else {
-                    spans.push(name);
-                }
-                Line::from(cut(spans, width))
+                let light = (*is_folded && is_working).then(|| Shimmer::new(step, width));
+                project_line(name, *is_folded, width, light)
             }
             Some(WorkspaceRow::Workspace(workspace)) => {
                 let is_active = active.as_ref() == Some(&workspace.id);
                 let light = working
                     .contains(workspace)
                     .then(|| Shimmer::new(step, width));
-                workspace_line(workspace, is_active, width, light)
+                let mut line = workspace_line(
+                    workspace,
+                    is_active,
+                    width.saturating_sub(ARCHIVE_WIDTH),
+                    light,
+                );
+                if index == selected {
+                    let gap = width.saturating_sub(line.width() + ARCHIVE_WIDTH);
+                    line.push_span(Span::raw(" ".repeat(gap)));
+                    line.push_span(span(ARCHIVE, theme::MUTED));
+                }
+                line
             }
             None => Line::default(),
         },
     );
+    if matches!(rows.get(selected), Some(WorkspaceRow::Workspace(_))) {
+        add_archive_hit(&mut hits, selected);
+    }
     app.hits = hits;
     app.workspaces.cursor = cursor;
+}
+
+fn project_line(
+    name: &str,
+    is_folded: bool,
+    width: usize,
+    light: Option<Shimmer>,
+) -> Line<'static> {
+    let chevron = if is_folded { "▸ " } else { "▾ " };
+    let name = bold(name.to_string(), theme::MUTED);
+    let mut spans = vec![span(chevron, theme::MUTED)];
+    match light {
+        Some(light) => spans.extend(light.light(&name.content, MARK_WIDTH, name.style)),
+        None => spans.push(name),
+    }
+    Line::from(cut(spans, width))
+}
+
+/// Lets the end of the selected workspace's row be clicked to archive it.
+fn add_archive_hit(hits: &mut Vec<Hit>, index: usize) {
+    let row = hits
+        .iter()
+        .rfind(|hit| hit.target == HitTarget::WorkspaceRow(index));
+    let Some(Hit { area, .. }) = row.cloned() else {
+        return;
+    };
+    let width = u16::try_from(ARCHIVE_WIDTH).unwrap_or_default();
+    let x = area.right().saturating_sub(width);
+    hits.push(Hit {
+        area: Rect { x, width, ..area }.intersection(area),
+        target: HitTarget::ArchiveWorkspace(index),
+    });
 }
 
 fn workspace_line(
@@ -108,6 +149,10 @@ fn workspace_line(
 ) -> Line<'static> {
     let (mark, color) = status_mark(workspace.status);
     let name = workspace.label().to_string();
+    if workspace.archiving_at.is_some() {
+        let left = vec![span(format!("  {mark} {name}"), theme::DISABLED)];
+        return spread(left, vec![span("archiving…", theme::MUTED)], width);
+    }
     let label = if is_active {
         bold(name, theme::ACCENT)
     } else if light.is_some() {

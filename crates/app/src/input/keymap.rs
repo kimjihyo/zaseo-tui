@@ -118,6 +118,8 @@ pub const BINDINGS: &[Binding] = &[
     bind(Context::Global, "ctrl-a o, cmd-o", PickWorkspace, "Open another workspace"),
     bind(Context::Global, "ctrl-a n, cmd-alt-n", NewChat, "New chat"),
     bind(Context::Global, "ctrl-a N, cmd-N", NewWorkspace, "New workspace"),
+    bind(Context::Global, "ctrl-a X, shift-cmd-backspace", ArchiveWorkspace, "Archive the workspace"),
+    bind(Context::Global, "ctrl-a u", UndoArchive, "Bring back the workspace archived last"),
     bind(Context::Global, "cmd-n", NewFile, "New file"),
     bind(Context::Global, "cmd-s", Edit("save"), "Save"),
     bind(Context::Global, "cmd-S", SaveAs, "Save under another name"),
@@ -202,6 +204,7 @@ pub const BINDINGS: &[Binding] = &[
     bind(Context::Workspaces, "o, enter", OpenRow, "Open the workspace, or fold the project"),
     bind(Context::Workspaces, "n", NewWorkspaceHere, "New workspace in this project"),
     bind(Context::Workspaces, "x", ArchiveWorkspace, "Archive the workspace"),
+    bind(Context::Workspaces, "u, cmd-z", UndoArchive, "Bring back the workspace archived last"),
 
     bind(Context::History, "i, enter", FocusComposer, "Write a message"),
     bind(Context::History, "tab", NextChat, "Next chat"),

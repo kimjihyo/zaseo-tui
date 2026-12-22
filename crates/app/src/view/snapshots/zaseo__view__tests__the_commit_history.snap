@@ -4,7 +4,7 @@ expression: screen.draw()
 ---
 ┌ Workspaces ────────── + New ─┐┌ alpha ────────────────────────────────┐┌ Project  Git  PR  Search ────────────┐┌ Editor ───────────────────────────────────────────────┐
 │  1 ▾ Project                 ││ First chat                 + New chat ││ Changes  History                     ││                                                       │
-│  2   · alpha                 ││ Loading…                              ││  1 ●  main  ⌂v1 Second               ││                                                       │
+│  2   · alpha                ×││ Loading…                              ││  1 ●  main  ⌂v1 Second               ││                                                       │
 │  1   · beta                  ││                                       ││  1 │ A a.rs src                      ││                                                       │
 │                              ││                                       ││  2 ● ⌂v1 First                       ││                                                       │
 │                              ││                                       ││                                      ││                                                       │

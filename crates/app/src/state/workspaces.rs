@@ -30,6 +30,34 @@ impl Workspaces {
         self.entries.iter().find(|workspace| workspace.id == id)
     }
 
+    pub fn is_active_gone(&self) -> bool {
+        self.active.is_some() && self.active().is_none()
+    }
+
+    /// The workspace to go to when one goes away: the next in its project, or
+    /// else the nearest in the list.
+    pub fn neighbor(&self, id: &str) -> Option<&Workspace> {
+        let gone = self.find(id)?;
+        let listed: Vec<&Workspace> = self
+            .projects()
+            .iter()
+            .flat_map(|project| self.in_project(&project.project_id))
+            .collect();
+        let index = listed.iter().position(|workspace| workspace.id == id)?;
+        let (before, after) = listed.split_at_checked(index)?;
+        let nearest: Vec<&&Workspace> = after.iter().skip(1).chain(before.iter().rev()).collect();
+        let sibling = nearest
+            .iter()
+            .find(|workspace| workspace.project_id == gone.project_id);
+        sibling.or(nearest.first()).map(|workspace| **workspace)
+    }
+
+    fn in_project(&self, id: &str) -> impl Iterator<Item = &Workspace> {
+        self.entries
+            .iter()
+            .filter(move |workspace| workspace.project_id == id)
+    }
+
     pub fn find(&self, id: &str) -> Option<&Workspace> {
         self.entries.iter().find(|workspace| workspace.id == id)
     }
@@ -165,9 +193,7 @@ impl Workspaces {
                 is_folded,
             });
             if !is_folded {
-                let members = self.entries.iter();
-                let members = members.filter(|workspace| workspace.project_id == id);
-                rows.extend(members.map(WorkspaceRow::Workspace));
+                rows.extend(self.in_project(id).map(WorkspaceRow::Workspace));
             }
         }
         rows
@@ -230,6 +256,19 @@ mod tests {
         assert_eq!(workspaces.cursor.selected(), 4);
         workspaces.remove("c");
         assert_eq!(workspaces.cursor.selected(), 3);
+    }
+
+    #[test]
+    fn the_neighbor_is_in_the_same_project_if_it_can_be() {
+        let mut workspaces = Workspaces::default();
+        let entries = [("a", "p"), ("b", "q"), ("c", "p"), ("d", "q"), ("e", "r")];
+        let entries = entries.map(|(id, project)| workspace(id, project));
+        workspaces.apply_page(page(entries.to_vec(), true, None));
+        let neighbor = |id: &str| workspaces.neighbor(id).map(|found| found.id.as_str());
+        assert_eq!(neighbor("a"), Some("c"));
+        assert_eq!(neighbor("c"), Some("a"));
+        assert_eq!(neighbor("e"), Some("d"));
+        assert_eq!(neighbor("unknown"), None);
     }
 
     #[test]

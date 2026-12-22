@@ -36,6 +36,23 @@ pub enum ProjectKind {
     Directory,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceKind {
+    /// A directory that Paseo made for the workspace, and deletes with it.
+    Worktree,
+    #[default]
+    #[serde(other)]
+    Directory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRuntime {
+    #[serde(default)]
+    pub is_dirty: Option<bool>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct DiffStat {
     pub additions: u64,
@@ -66,6 +83,13 @@ pub struct Workspace {
     pub branch: Option<String>,
     #[serde(default)]
     pub diff_stat: Option<DiffStat>,
+    #[serde(default)]
+    pub workspace_kind: WorkspaceKind,
+    #[serde(default)]
+    pub git_runtime: Option<GitRuntime>,
+    /// Set while the daemon is busy archiving it.
+    #[serde(default)]
+    pub archiving_at: Option<String>,
 }
 
 impl Workspace {
@@ -81,6 +105,14 @@ impl Workspace {
             .as_deref()
             .filter(|name| !name.is_empty())
             .unwrap_or(&self.project_display_name)
+    }
+
+    pub fn has_uncommitted_changes(&self) -> bool {
+        let is_dirty = self.git_runtime.and_then(|git| git.is_dirty);
+        is_dirty.unwrap_or_else(|| {
+            self.diff_stat
+                .is_some_and(|stat| stat.additions + stat.deletions > 0)
+        })
     }
 }
 

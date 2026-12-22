@@ -48,6 +48,9 @@ pub enum Event {
     /// Answers a request of this client, unlike the workspaces that others
     /// make.
     WorkspaceCreated(Box<Workspace>),
+    /// Answers a request of this client, once the archive is complete.
+    WorkspaceArchived(String),
+    ArchiveUndone(String),
     Agents(Page<Agent>),
     AgentChanged(Box<Agent>),
     AgentRemoved(String),
@@ -288,6 +291,19 @@ fn parse_session_message(kind: &str, payload: Value) -> Option<Event> {
                 .map(Event::WorkspaceCreated)
                 .or_else(|| failure_in(&payload))
         }
+        "archive_workspace_response" => {
+            // An undone archive reports an error too, but nothing went wrong.
+            let is_undone = payload.get("canceled").and_then(Value::as_bool);
+            if is_undone.unwrap_or_default() {
+                return None;
+            }
+            failure_in(&payload).or(Some(Event::WorkspaceArchived(
+                text(&payload, "workspaceId")?.to_string(),
+            )))
+        }
+        "workspace.archive.undo.response" => failure_in(&payload).or(Some(Event::ArchiveUndone(
+            text(&payload, "workspaceId")?.to_string(),
+        ))),
         "agent_update" => match text(&payload, "kind")? {
             "remove" => Some(Event::AgentRemoved(text(&payload, "agentId")?.to_string())),
             _ => Some(Event::AgentChanged(decode(payload.get("agent")?.clone())?)),
@@ -474,6 +490,31 @@ mod tests {
         assert_eq!(
             session_event(kind, json!({"workspace": null, "error": "nope"})),
             refused
+        );
+    }
+
+    #[test]
+    fn an_archive_ends_done_undone_or_refused() {
+        let kind = "archive_workspace_response";
+        assert_eq!(
+            session_event(kind, json!({"workspaceId": "w1", "error": null})),
+            [Event::WorkspaceArchived("w1".into())]
+        );
+        let undone = json!({"workspaceId": "w1", "error": "undone", "canceled": true});
+        assert_eq!(session_event(kind, undone), []);
+        assert_eq!(
+            session_event(kind, json!({"workspaceId": "w1", "error": "nope"})),
+            [Event::RequestFailed {
+                message: "nope".into()
+            }]
+        );
+        let kind = "workspace.archive.undo.response";
+        assert_eq!(
+            session_event(
+                kind,
+                json!({"workspaceId": "w1", "accepted": true, "error": null})
+            ),
+            [Event::ArchiveUndone("w1".into())]
         );
     }
 

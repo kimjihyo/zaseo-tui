@@ -165,6 +165,10 @@ impl Processes {
         }
     }
 
+    pub(super) fn stop_shell(&mut self, root: &Path) {
+        self.shells.remove(root);
+    }
+
     pub(super) fn write_to_shell(&self, root: &Path, bytes: Vec<u8>) {
         if let Some(shell) = self.shells.get(root) {
             shell.process.write(bytes);

@@ -1183,6 +1183,144 @@ fn a_project_without_git_gets_its_workspace_at_once() {
     );
 }
 
+fn workspace_change(driver: &mut Driver, id: &str, extra: serde_json::Value) {
+    let mut workspace = json!({
+        "id": id, "projectId": "project", "projectDisplayName": "Project",
+        "workspaceDirectory": format!("/{id}"), "name": id,
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        workspace[key] = value.clone();
+    }
+    let changed = PaseoEvent::WorkspaceChanged(serde_json::from_value(workspace).unwrap());
+    driver.send(Event::Paseo(changed));
+}
+
+fn question(driver: &Driver) -> &str {
+    match &driver.app.overlay {
+        Some(Overlay::Confirm(confirm)) => &confirm.question,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn notice(driver: &Driver) -> &str {
+    &driver.app.notice.as_ref().unwrap().text
+}
+
+#[test]
+fn an_archived_workspace_makes_way_for_the_next_and_can_come_back() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a X");
+    assert_eq!(
+        requests(&driver.press("y")),
+        [Request::ArchiveWorkspace {
+            workspace_id: "alpha".into()
+        }]
+    );
+    assert_eq!(driver.app.root_path, PathBuf::from("/alpha"), "not yet");
+    driver.send(Event::Paseo(PaseoEvent::WorkspaceRemoved("alpha".into())));
+    assert_eq!(driver.app.root_path, PathBuf::from("/beta"));
+    assert_eq!(driver.app.panes.focus(), Focus::Composer);
+    driver.send(Event::Paseo(PaseoEvent::WorkspaceArchived("alpha".into())));
+    assert_eq!(notice(&driver), "Archived alpha · ctrl-a u brings it back");
+
+    assert_eq!(
+        requests(&driver.press("ctrl-a u")),
+        [Request::UndoArchive {
+            workspace_id: "alpha".into()
+        }]
+    );
+    workspace_change(&mut driver, "alpha", json!({}));
+    driver.send(Event::Paseo(PaseoEvent::ArchiveUndone("alpha".into())));
+    assert_eq!(driver.app.root_path, PathBuf::from("/alpha"));
+    assert!(
+        driver
+            .press("ctrl-a u")
+            .iter()
+            .all(|effect| !matches!(effect, Effect::Paseo(_)))
+    );
+    assert_eq!(notice(&driver), "No workspace was archived here");
+}
+
+#[test]
+fn what_runs_in_a_deleted_worktree_ends_with_it() {
+    let stopped = |unsaved: usize, is_archived_here: bool| {
+        let mut driver = Driver::connected();
+        workspace_change(&mut driver, "alpha", json!({"workspaceKind": "worktree"}));
+        driver.app.root.editor.unsaved_count = unsaved;
+        driver.press("ctrl-a X");
+        assert_eq!(question(&driver).contains("unsaved files"), unsaved > 0);
+        driver.press(if is_archived_here { "y" } else { "n" });
+        driver.effects.clear();
+        driver.send(Event::Paseo(PaseoEvent::WorkspaceRemoved("alpha".into())));
+        assert_eq!(driver.app.root_path, PathBuf::from("/beta"));
+        let root = PathBuf::from("/alpha");
+        let shell = Effect::StopShell { root: root.clone() };
+        driver.effects.contains(&Effect::StopEditor { root }) && driver.effects.contains(&shell)
+    };
+    assert!(stopped(0, true));
+    assert!(stopped(1, true));
+    assert!(stopped(0, false));
+    assert!(!stopped(1, false), "nobody agreed to lose the files");
+}
+
+#[test]
+fn the_question_says_what_an_archive_takes_away() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a X");
+    assert_eq!(
+        question(&driver),
+        "Archive alpha and its chats? Its files stay where they are."
+    );
+    driver.press("n");
+    let worktree = json!({
+        "workspaceKind": "worktree", "status": "running", "gitRuntime": {"isDirty": true},
+    });
+    workspace_change(&mut driver, "alpha", worktree);
+    driver.press("ctrl-a X");
+    assert_eq!(
+        question(&driver),
+        "Archive alpha and its chats? An agent is still working there and will be stopped. \
+         Its worktree is deleted, but the branch stays. Uncommitted changes are lost for good."
+    );
+    driver.press("n");
+    workspace_change(&mut driver, "twin", json!({"workspaceDirectory": "/alpha"}));
+    driver.press("ctrl-a X");
+    assert!(question(&driver).ends_with("Its files stay where they are."));
+}
+
+#[test]
+fn the_list_archives_its_selected_workspace() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a h G x");
+    assert!(question(&driver).starts_with("Archive beta"));
+    driver.press("y");
+    driver.send(Event::Paseo(PaseoEvent::WorkspaceRemoved("beta".into())));
+    assert_eq!(driver.app.root_path, PathBuf::from("/alpha"), "it stays");
+    driver.press("g g x");
+    assert!(driver.app.overlay.is_none(), "a project has no archive");
+    assert!(driver.app.notice.as_ref().unwrap().is_error);
+}
+
+#[test]
+fn typing_does_not_go_on_in_another_chat_when_a_workspace_vanishes() {
+    let mut driver = Driver::connected();
+    assert_eq!(driver.app.panes.focus(), Focus::Composer);
+    driver.send(Event::Paseo(PaseoEvent::WorkspaceRemoved("alpha".into())));
+    assert_eq!(driver.app.root_path, PathBuf::from("/beta"));
+    assert_eq!(driver.app.panes.focus(), Focus::History);
+}
+
+#[test]
+fn no_message_goes_out_after_the_last_workspace_went() {
+    let mut driver = Driver::connected();
+    for id in ["alpha", "beta"] {
+        driver.send(Event::Paseo(PaseoEvent::WorkspaceRemoved(id.into())));
+    }
+    driver.press("i h i");
+    assert_eq!(requests(&driver.press("enter")), []);
+    assert_eq!(notice(&driver), "No workspace is open · ctrl-a N makes one");
+}
+
 #[test]
 fn a_new_chat_opens_from_any_pane() {
     let mut driver = Driver::connected();

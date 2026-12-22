@@ -26,6 +26,7 @@ pub struct Hit {
 pub enum HitTarget {
     Focus(Focus),
     WorkspaceRow(usize),
+    ArchiveWorkspace(usize),
     ChatTab(ChatId),
     Fold(String),
     Picture(PathBuf),
@@ -111,6 +112,11 @@ impl App {
                 self.workspaces.cursor.select(index);
                 self.run(Action::OpenRow);
             }
+            HitTarget::ArchiveWorkspace(index) => {
+                self.panes.focus_on(Focus::Workspaces);
+                self.workspaces.cursor.select(index);
+                self.run(Action::ArchiveWorkspace);
+            }
             HitTarget::ChatTab(chat) => self.show_chat(chat),
             HitTarget::Fold(id) => {
                 self.chats.flip(id);
@@ -155,7 +161,9 @@ impl App {
         let motion = if is_up { Motion::Up } else { Motion::Down };
         let count = Some(WHEEL_LINES);
         match target {
-            HitTarget::Focus(Focus::Workspaces) | HitTarget::WorkspaceRow(_) => {
+            HitTarget::Focus(Focus::Workspaces)
+            | HitTarget::WorkspaceRow(_)
+            | HitTarget::ArchiveWorkspace(_) => {
                 let length = self.workspaces.rows().len();
                 self.workspaces.cursor.apply(motion, count, length);
             }
