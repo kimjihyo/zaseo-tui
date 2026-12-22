@@ -215,7 +215,7 @@ end
 
 function M.suggest()
   if mode():find("^i") then
-    vim.lsp.completion.get()
+    require("zaseo.completion").suggest()
   end
 end
 

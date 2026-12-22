@@ -26,7 +26,17 @@ struct Editor {
 
 impl Editor {
     fn start(files: &[(&str, &str)]) -> Self {
+        Self::start_with(files, &[])
+    }
+
+    /// Also takes files for beside the root, where the user's own setup is.
+    fn start_with(files: &[(&str, &str)], beside: &[(&str, &str)]) -> Self {
         let directory = tempfile::tempdir().unwrap();
+        for (name, content) in beside {
+            let path = directory.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
         let root = directory.path().join("root");
         std::fs::create_dir(&root).unwrap();
         for (name, content) in files {
@@ -600,4 +610,88 @@ async fn problems_are_listed_with_their_place() {
     assert_eq!(places[0].name, "bad");
     assert_eq!(places[0].path, "a.txt");
     assert_eq!(places[0].position, Position { line: 2, column: 2 });
+}
+
+/// Answers in the editor itself. Like real servers, it only asks to be called
+/// after a dot, takes a while, sends its list in parts, and adds an import once
+/// an item is accepted.
+const SERVER: &str = r#"
+local edit = { newText = "import x\n", range = { start = { line = 0, character = 0 }, ["end"] = { line = 0, character = 0 } } }
+local ITEMS = {
+  { label = "misusedState", kind = 3, sortText = "1" },
+  { label = "useEffect", kind = 3, additionalTextEdits = { edit } },
+  { label = "useState", kind = 3, additionalTextEdits = { edit } },
+}
+vim.g.asked = 0
+local id = 0
+local canceled = {}
+vim.api.nvim_create_autocmd("FileType", { pattern = "lua", callback = function()
+  vim.lsp.start({ name = "fake", cmd = function()
+    return {
+      request = function(method, _, callback, finish)
+        id = id + 1
+        local mine = id
+        if method == "initialize" then
+          callback(nil, { capabilities = { completionProvider = { triggerCharacters = { "." } } } })
+        elseif method == "textDocument/completion" then
+          vim.g.asked = vim.g.asked + 1
+          vim.defer_fn(function()
+            finish(mine)
+            if not canceled[mine] then
+              callback(nil, { isIncomplete = true, items = ITEMS })
+            end
+          end, 50)
+        else
+          callback(nil, nil)
+        end
+        return true, mine
+      end,
+      notify = function(method, params)
+        if method == "$/cancelRequest" then
+          canceled[params.id] = true
+        end
+        return true
+      end,
+      is_closing = function() return false end,
+      terminate = function() end,
+    }
+  end })
+end })
+"#;
+
+#[tokio::test]
+async fn a_server_suggests_while_a_word_is_typed() {
+    let own = "CONFIG/zaseo/nvim/init.lua";
+    let mut editor = Editor::start_with(&[("a.lua", "\n")], &[(own, SERVER)]);
+    editor.open("a.lua", None, false);
+    editor.sees("a.lua").await;
+    editor.press("iuse");
+    editor.sees("misusedState Function").await;
+    editor.press("St");
+    editor.no_longer_sees("useEffect").await;
+    editor.press("<CR>()");
+    editor.sees("import x").await;
+    editor.sees("useState()").await;
+    editor.press("<CR>u");
+    editor.sees("useEffect").await;
+    editor.press("<Down><Tab>!");
+    editor.sees("useState!").await;
+    editor.press("<CR>u,");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    editor.press("<CR>end");
+    editor.sees("u,").await;
+    editor.sees("end").await;
+}
+
+#[tokio::test]
+async fn words_of_the_file_are_suggested_without_a_server() {
+    let mut editor = Editor::start(&[("a.lua", "elephant\n"), ("a.md", "elephant\n")]);
+    editor.open("a.lua", None, false);
+    editor.sees("elephant").await;
+    editor.press("oele");
+    editor
+        .next_matching(|_, grid| (grid.text().matches("elephant").count() == 2).then_some(()))
+        .await;
+    editor.press("<Tab>!");
+    editor.sees("elephant!").await;
 }

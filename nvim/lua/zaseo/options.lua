@@ -48,7 +48,11 @@ option.swapfile = false
 option.undofile = true
 option.clipboard = "unnamedplus"
 option.mouse = "a"
-option.completeopt = { "menuone", "noselect", "popup", "fuzzy" }
+option.completeopt = { "menuone", "noinsert", "popup", "fuzzy" }
+option.complete = { ".", "w", "b" }
+option.pumheight = 12
+option.pummaxwidth = 60
+option.shortmess:append("c")
 
 -- Keeps normal mode working while the Korean input source is on.
 local hangul = "ㅁa,ㅠb,ㅊc,ㅇd,ㄷe,ㄹf,ㅎg,ㅗh,ㅑi,ㅓj,ㅏk,ㅣl,ㅡm,ㅜn,ㅐo,ㅔp,ㅂq,ㄱr,ㄴs,ㅅt,ㅕu,ㅍv,ㅈw,ㅌx,ㅛy,ㅋz"

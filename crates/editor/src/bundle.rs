@@ -17,6 +17,7 @@ const FILES: &[(&str, &str)] = bundled![
     "lua/zaseo/bridge.lua",
     "lua/zaseo/commands.lua",
     "lua/zaseo/comments.lua",
+    "lua/zaseo/completion.lua",
     "lua/zaseo/definition.lua",
     "lua/zaseo/diff.lua",
     "lua/zaseo/format.lua",

@@ -13,6 +13,7 @@ require("zaseo.format").setup()
 require("zaseo.bridge").setup()
 require("zaseo.activity").setup()
 require("zaseo.lookup").setup()
+require("zaseo.completion").setup()
 if vim.env.ZASEO_LSP == "1" then
   require("zaseo.lsp").setup()
 end
