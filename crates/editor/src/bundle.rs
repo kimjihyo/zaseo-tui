@@ -13,6 +13,7 @@ macro_rules! bundled {
 const FILES: &[(&str, &str)] = bundled![
     "init.lua",
     "colors/zaseo.lua",
+    "lua/zaseo/activity.lua",
     "lua/zaseo/bridge.lua",
     "lua/zaseo/commands.lua",
     "lua/zaseo/comments.lua",
@@ -20,6 +21,7 @@ const FILES: &[(&str, &str)] = bundled![
     "lua/zaseo/diff.lua",
     "lua/zaseo/format.lua",
     "lua/zaseo/keymaps.lua",
+    "lua/zaseo/lookup.lua",
     "lua/zaseo/lsp.lua",
     "lua/zaseo/options.lua",
     "lua/zaseo/places.lua",

@@ -96,6 +96,7 @@ impl App {
                 }
             }
             EditorEvent::UnsavedCount(count) => root.editor.unsaved_count = count,
+            EditorEvent::Activity(activity) => root.editor.activity = activity,
             EditorEvent::Exited => {
                 let is_broken = root.editor.grid.width() == 0;
                 root.editor = EditorPane {

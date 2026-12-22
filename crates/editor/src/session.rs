@@ -409,6 +409,7 @@ impl Reader {
             },
             Some("unsaved") => Event::UnsavedCount(size(field(details, "count"))),
             Some("saved") => Event::Saved,
+            Some("activity") => Event::Activity(text(field(details, "text")).map(str::to_string)),
             Some("unnamed") => Event::NameNeeded,
             Some("places") => match places(details) {
                 Some(event) => event,

@@ -107,6 +107,11 @@ function M.complain(message)
   notify("failed", { message = message })
 end
 
+-- Shows what the editor waits for, or nothing.
+function M.show_activity(text)
+  notify("activity", { text = text })
+end
+
 function M.ask_for_name()
   notify("unnamed")
 end

@@ -23,6 +23,16 @@ fn definition() {
 }
 
 #[test]
+fn lookup() {
+    run("lookup.lua");
+}
+
+#[test]
+fn typescript() {
+    run("typescript.lua");
+}
+
+#[test]
 fn format() {
     run("format.lua");
 }

@@ -35,29 +35,37 @@ function M.choose(found, here_uri, is_current)
   return elsewhere[1] or found[1]
 end
 
-function M.go(method)
-  local clients = vim.lsp.get_clients({ bufnr = 0, method = method })
-  if #clients == 0 then
-    local is_found = method == "textDocument/definition" and pcall(vim.cmd, "normal! gd")
-    if not is_found then
-      vim.notify("No language server here can do that", vim.log.levels.WARN)
-    end
+local LABELS = {
+  ["textDocument/definition"] = "Finding the definition",
+  ["textDocument/typeDefinition"] = "Finding the type definition",
+  ["textDocument/implementation"] = "Finding the implementation",
+}
+
+local function jump(responses)
+  local entry = M.choose(collect(responses), vim.uri_from_bufnr(0), is_here)
+  if not entry then
+    vim.notify("No definition found")
     return
   end
-  local function params(client)
-    return vim.lsp.util.make_position_params(0, client.offset_encoding)
-  end
-  vim.lsp.buf_request_all(0, method, params, function(responses)
-    local entry = M.choose(collect(responses), vim.uri_from_bufnr(0), is_here)
-    if not entry then
-      vim.notify("No definition found")
-      return
-    end
-    local client = entry.client and vim.lsp.get_client_by_id(entry.client) or clients[1]
-    vim.lsp.util.show_document(entry.location, client.offset_encoding, { focus = true, reuse_win = false })
-    vim.bo.buflisted = true
-    vim.cmd("normal! zz")
-  end)
+  local client = vim.lsp.get_client_by_id(entry.client)
+  local encoding = client and client.offset_encoding or "utf-16"
+  vim.lsp.util.show_document(entry.location, encoding, { focus = true, reuse_win = false })
+  vim.bo.buflisted = true
+  vim.cmd("normal! zz")
+end
+
+function M.go(method)
+  require("zaseo.lookup").ask({
+    label = LABELS[method],
+    method = method,
+    on_answer = jump,
+    on_unsupported = function()
+      local is_found = method == "textDocument/definition" and pcall(vim.cmd, "normal! gd")
+      if not is_found then
+        vim.notify("No language server here can do that", vim.log.levels.WARN)
+      end
+    end,
+  })
 end
 
 return M

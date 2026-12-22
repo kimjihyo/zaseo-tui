@@ -311,6 +311,22 @@ fn write_later(path: &Path, content: &str) {
 }
 
 #[tokio::test]
+async fn what_the_editor_waits_for_is_told_until_it_is_over() {
+    let mut editor = Editor::start(&[]);
+    editor
+        .session
+        .input(":lua Finish = require('zaseo.activity').begin('Finding')<CR>:sleep 1m<CR>");
+    let activity = |event: &Event, _: &Grid| match event {
+        Event::Activity(activity) => Some(activity.clone()),
+        _ => None,
+    };
+    let shown = editor.next_matching(activity).await;
+    assert_eq!(shown.as_deref(), Some("Finding"));
+    editor.session.input(":lua Finish()<CR>");
+    assert_eq!(editor.next_matching(activity).await, None);
+}
+
+#[tokio::test]
 async fn quitting_is_reported() {
     let mut editor = Editor::start(&[]);
     editor.session.input(":qa!<CR>");

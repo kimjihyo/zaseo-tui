@@ -145,6 +145,8 @@ pub enum Event {
         list: PlaceList,
         places: Vec<Place>,
     },
+    /// What a language server is asked or busy with, while it takes long.
+    Activity(Option<String>),
     /// A file without a name is to be saved.
     NameNeeded,
     Failed(String),

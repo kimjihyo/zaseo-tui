@@ -85,27 +85,36 @@ end
 -- Tells what went wrong instead of ending in an empty list, which nobody
 -- opened yet.
 local function list_references(_, done)
-  local method = "textDocument/references"
-  local client = vim.lsp.get_clients({ bufnr = 0, method = method })[1]
-  if not client then
-    require("zaseo.bridge").complain("No language server here can do that")
-    return
-  end
-  local params = vim.lsp.util.make_position_params(0, client.offset_encoding)
-  params.context = { includeDeclaration = false }
-  client:request(method, params, function(_, locations)
-    local items = vim.lsp.util.locations_to_items(locations or {}, client.offset_encoding)
-    if #items == 0 then
-      require("zaseo.bridge").complain("No references found")
-      return
-    end
-    done(vim.tbl_map(function(item)
-      local range = { start = { line = item.lnum - 1, character = item.col - 1 } }
-      local found = place(vim.trim(item.text), "", item.filename, range)
-      found.detail = ("%s:%d"):format(found.path, found.line)
-      return found
-    end, vim.list_slice(items, 1, MAX_PLACES)))
-  end)
+  local complain = require("zaseo.bridge").complain
+  require("zaseo.lookup").ask({
+    label = "Finding references",
+    method = "textDocument/references",
+    params = function(position)
+      return vim.tbl_extend("force", position, { context = { includeDeclaration = false } })
+    end,
+    on_unsupported = function()
+      complain("No language server here can do that")
+    end,
+    on_answer = function(responses)
+      local items = {}
+      for client_id, response in pairs(responses) do
+        local client = vim.lsp.get_client_by_id(client_id)
+        if client and response.result then
+          vim.list_extend(items, vim.lsp.util.locations_to_items(response.result, client.offset_encoding))
+        end
+      end
+      if #items == 0 then
+        complain("No references found")
+        return
+      end
+      done(vim.tbl_map(function(item)
+        local range = { start = { line = item.lnum - 1, character = item.col - 1 } }
+        local found = place(vim.trim(item.text), "", item.filename, range)
+        found.detail = ("%s:%d"):format(found.path, found.line)
+        return found
+      end, vim.list_slice(items, 1, MAX_PLACES)))
+    end,
+  })
 end
 
 local LISTS = {

@@ -405,6 +405,21 @@ fn a_working_agent_shimmers_in_the_chat_and_the_workspace_list() {
 }
 
 #[test]
+fn the_editor_says_what_it_waits_for() {
+    let mut screen = Screen::new(170, 24);
+    let activity = "Finding the definition · Indexing 45%";
+    let event = EditorEvent::Activity(Some(activity.to_string()));
+    screen.driver.editor(event);
+    let drawn = screen.draw();
+    assert!(
+        drawn.contains(&format!(" Editor ◌ {activity}… ")),
+        "{drawn}"
+    );
+    screen.driver.editor(EditorEvent::Activity(None));
+    assert!(!screen.draw().contains('◌'));
+}
+
+#[test]
 fn the_selected_workspace_has_a_button_to_archive_it() {
     let mut screen = Screen::new(170, 24);
     screen.click("×");

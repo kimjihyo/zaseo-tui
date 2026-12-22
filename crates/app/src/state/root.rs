@@ -42,6 +42,8 @@ pub struct EditorPane {
     pub recent_files: Vec<String>,
     pub open_count: usize,
     pub unsaved_count: usize,
+    /// What the language servers are asked or busy with.
+    pub activity: Option<String>,
 }
 
 const MAX_RECENT_FILES: usize = 50;

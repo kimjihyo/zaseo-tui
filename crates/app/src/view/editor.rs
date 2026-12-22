@@ -5,7 +5,8 @@ use ratatui::text::Line;
 use zaseo_editor::{Color as GridColor, Highlight};
 use zaseo_shell::Color as ShellColor;
 
-use super::text::span;
+use super::shimmer::shimmer;
+use super::text::{printable, span};
 use super::{draw_pane, list, theme};
 use crate::state::app::App;
 use crate::state::panes::Focus;
@@ -24,6 +25,11 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect) {
             format!("✎ {} ", app.root.comments.len()),
             theme::ACCENT,
         ));
+    }
+    if let Some(activity) = &editor.activity {
+        let text = format!("◌ {}… ", printable(activity));
+        let style = Style::new().fg(theme::INFO);
+        title.extend(shimmer(&text, app.shimmer_step, style));
     }
     let area = draw_pane(app, frame, area, Focus::Editor, Line::from(title));
     if app.root.editor.is_broken {

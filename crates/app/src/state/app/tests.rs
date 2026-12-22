@@ -102,7 +102,7 @@ impl Driver {
         self.send(Event::Job { root, outcome });
     }
 
-    fn editor(&mut self, event: EditorEvent) {
+    pub(crate) fn editor(&mut self, event: EditorEvent) {
         let root = self.app.root_path.clone();
         self.send(Event::Editor { root, event });
     }
@@ -814,6 +814,18 @@ fn the_app_wakes_up_for_the_light_only_while_an_agent_works() {
     driver.agent(json!({"status": "running"}));
     assert_eq!(shimmer_count(&driver.effects), 1);
     driver.agent(json!({}));
+    driver.effects.clear();
+    driver.send(Event::Timer(Timer::Shimmer));
+    assert_eq!(shimmer_count(&driver.effects), 0);
+}
+
+#[test]
+fn the_light_runs_while_the_editor_waits_even_without_the_daemon() {
+    let mut driver = Driver::new();
+    driver.effects.clear();
+    driver.editor(EditorEvent::Activity(Some("Loading".to_string())));
+    assert_eq!(shimmer_count(&driver.effects), 1);
+    driver.editor(EditorEvent::Activity(None));
     driver.effects.clear();
     driver.send(Event::Timer(Timer::Shimmer));
     assert_eq!(shimmer_count(&driver.effects), 0);

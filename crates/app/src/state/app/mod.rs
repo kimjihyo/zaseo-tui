@@ -223,10 +223,13 @@ impl App {
     }
 
     fn shows_work(&self) -> bool {
+        let areas = self.areas();
+        if areas.editor.is_some() && self.root.editor.activity.is_some() {
+            return true;
+        }
         if self.connection != Connection::Connected {
             return false;
         }
-        let areas = self.areas();
         let is_in_list = areas.workspaces.is_some() && {
             let mut workspaces = self.workspaces.all();
             workspaces.any(|workspace| self.is_workspace_working(workspace))
