@@ -10,6 +10,7 @@ use rmpv::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::grid::{CursorShape, GridChange};
+use crate::outbox::{Kind, Outbox};
 use crate::value::{field, flag, line, map, size, text};
 use crate::{
     Command, CommentMark, DiffBuffer, Direction, Event, LineKind, Place, PlaceList, Position,
@@ -54,20 +55,13 @@ enum Question {
 
 type Questions = Arc<Mutex<HashMap<u64, Question>>>;
 
-/// Messages that need the bundled configuration, held until it has loaded.
-#[derive(Debug, Default)]
-struct Held {
-    is_ready: bool,
-    messages: Vec<Value>,
-}
-
 /// One Neovim process. It ends when this is dropped.
 #[derive(Debug)]
 pub struct Session {
     child: Child,
     outgoing: Sender<Value>,
     questions: Questions,
-    held: Arc<Mutex<Held>>,
+    outbox: Outbox,
     next_id: u64,
 }
 
@@ -100,13 +94,12 @@ impl Session {
         let (outgoing, to_write) = channel();
         let (events, receiver) = unbounded_channel();
         let questions = Questions::default();
-        let held = Arc::<Mutex<Held>>::default();
+        let outbox = Outbox::new(outgoing.clone());
         std::thread::spawn(move || write_messages(stdin, &to_write));
         let reader = Reader {
             events,
             questions: questions.clone(),
-            held: held.clone(),
-            outgoing: outgoing.clone(),
+            outbox: outbox.clone(),
             changes: Vec::new(),
             shapes: Vec::new(),
         };
@@ -115,7 +108,7 @@ impl Session {
             child,
             outgoing,
             questions,
-            held,
+            outbox,
             next_id: 0,
         };
         session.request(
@@ -125,22 +118,18 @@ impl Session {
                 options.height.max(1).into(),
                 map([("rgb", true.into()), ("ext_linegrid", true.into())]),
             ],
-            Question::Nothing,
         );
         Ok((session, receiver))
     }
 
     /// Sends keys in Neovim's notation, like `<C-w>`.
     pub fn input(&mut self, keys: &str) {
-        self.request("nvim_input", vec![keys.into()], Question::Nothing);
+        self.post(Kind::Input, "nvim_input", vec![keys.into()]);
     }
 
     pub fn paste(&mut self, text: &str) {
-        self.request(
-            "nvim_paste",
-            vec![text.into(), true.into(), (-1).into()],
-            Question::Nothing,
-        );
+        let arguments = vec![text.into(), true.into(), (-1).into()];
+        self.post(Kind::Input, "nvim_paste", arguments);
     }
 
     /// `button` is `left`, `right`, `middle` or `wheel`; `action` is `press`,
@@ -154,14 +143,13 @@ impl Session {
             row.into(),
             column.into(),
         ];
-        self.request("nvim_input_mouse", arguments, Question::Nothing);
+        self.post(Kind::Input, "nvim_input_mouse", arguments);
     }
 
     pub fn resize(&mut self, width: u16, height: u16) {
         self.request(
             "nvim_ui_try_resize",
             vec![width.max(1).into(), height.max(1).into()],
-            Question::Nothing,
         );
     }
 
@@ -171,12 +159,12 @@ impl Session {
                 path,
                 position,
                 is_preview,
-            } => self.call(
+            } => self.switch(
                 "open",
                 vec![path.into(), position_value(position), is_preview.into()],
                 Question::Nothing,
             ),
-            Command::ShowDiff { diff, is_preview } => self.call(
+            Command::ShowDiff { diff, is_preview } => self.switch(
                 "show_diff",
                 vec![diff_value(diff), is_preview.into()],
                 Question::Nothing,
@@ -191,7 +179,7 @@ impl Session {
                     Direction::Up => "k",
                     Direction::Right => "l",
                 };
-                self.call("move", vec![key.into()], Question::Move(direction));
+                self.switch("move", vec![key.into()], Question::Move(direction));
             }
             Command::AskSelection => self.call("selection", Vec::new(), Question::Selection),
             Command::ShowComments(marks) => {
@@ -203,12 +191,12 @@ impl Session {
                 );
             }
             Command::Refresh => self.call("refresh", Vec::new(), Question::Nothing),
-            Command::GoTo(position) => self.call(
+            Command::GoTo(position) => self.switch(
                 "go_to",
                 vec![position_value(Some(position))],
                 Question::Nothing,
             ),
-            Command::SaveAs(path) => self.call("save_as", vec![path.into()], Question::Nothing),
+            Command::SaveAs(path) => self.switch("save_as", vec![path.into()], Question::Nothing),
             Command::List(list) => {
                 let (kind, query) = match list {
                     PlaceList::Symbols => (SYMBOLS, String::new()),
@@ -221,47 +209,53 @@ impl Session {
             }
             Command::Run(name) => {
                 let keys = format!("<Cmd>lua require('zaseo.commands').run('{name}')<CR>");
-                let message = self.message("nvim_input", vec![keys.into()], Question::Nothing);
-                self.send_when_ready(message);
+                self.post(Kind::Request, "nvim_input", vec![keys.into()]);
             }
         }
     }
 
     fn call(&mut self, function: &str, arguments: Vec<Value>, question: Question) {
+        self.call_as(Kind::Request, function, arguments, question);
+    }
+
+    /// Calls what changes the file or window that keys go to.
+    fn switch(&mut self, function: &str, arguments: Vec<Value>, question: Question) {
+        self.call_as(Kind::Switch, function, arguments, question);
+    }
+
+    fn call_as(&mut self, kind: Kind, function: &str, arguments: Vec<Value>, question: Question) {
         let code = format!("return require('zaseo.bridge').{function}(...)");
         let arguments = vec![code.into(), Value::Array(arguments)];
-        let message = self.message("nvim_exec_lua", arguments, question);
-        self.send_when_ready(message);
+        let (id, message) = self.message("nvim_exec_lua", arguments, question);
+        self.outbox.send(id, kind, message);
     }
 
-    fn send_when_ready(&self, message: Value) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        if held.is_ready {
-            self.outgoing.send(message).ok();
-        } else {
-            held.messages.push(message);
-        }
+    fn post(&mut self, kind: Kind, method: &str, arguments: Vec<Value>) {
+        let (id, message) = self.message(method, arguments, Question::Nothing);
+        self.outbox.send(id, kind, message);
     }
 
-    fn request(&mut self, method: &str, arguments: Vec<Value>, question: Question) {
-        let message = self.message(method, arguments, question);
+    /// Sends what has nothing to do with the order of the rest.
+    fn request(&mut self, method: &str, arguments: Vec<Value>) {
+        let (_, message) = self.message(method, arguments, Question::Nothing);
         // The writer is gone only once Neovim exited, which has its own event.
         self.outgoing.send(message).ok();
     }
 
-    fn message(&mut self, method: &str, arguments: Vec<Value>, question: Question) -> Value {
+    fn message(&mut self, method: &str, arguments: Vec<Value>, question: Question) -> (u64, Value) {
         let id = self.next_id;
         self.next_id += 1;
         self.questions
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(id, question);
-        Value::Array(vec![
+        let message = vec![
             REQUEST.into(),
             id.into(),
             method.into(),
             Value::Array(arguments),
-        ])
+        ];
+        (id, Value::Array(message))
     }
 }
 
@@ -329,8 +323,7 @@ fn write_messages(stdin: ChildStdin, messages: &Receiver<Value>) {
 struct Reader {
     events: UnboundedSender<Event>,
     questions: Questions,
-    held: Arc<Mutex<Held>>,
-    outgoing: Sender<Value>,
+    outbox: Outbox,
     /// Held back until Neovim says the screen is consistent.
     changes: Vec<GridChange>,
     shapes: Vec<CursorShape>,
@@ -380,6 +373,9 @@ impl Reader {
     }
 
     fn read_response(&self, id: Option<u64>, error: &Value, result: &Value) {
+        if let Some(id) = id {
+            self.outbox.answered(id);
+        }
         let question = id.and_then(|id| {
             self.questions
                 .lock()
@@ -404,14 +400,6 @@ impl Reader {
         }
     }
 
-    fn release_held(&self) {
-        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        held.is_ready = true;
-        for message in held.messages.drain(..) {
-            self.outgoing.send(message).ok();
-        }
-    }
-
     fn notify(&self, arguments: &[Value]) {
         let details = arguments.get(1).unwrap_or(&Value::Nil);
         let event = match text(arguments.first()) {
@@ -426,7 +414,7 @@ impl Reader {
                 Some(event) => event,
                 None => return,
             },
-            Some("ready") => return self.release_held(),
+            Some("ready") => return self.outbox.became_ready(),
             Some("failed") => Event::Failed(first_line(
                 text(field(details, "message")).unwrap_or_default(),
             )),

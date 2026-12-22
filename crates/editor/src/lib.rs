@@ -7,6 +7,7 @@
 
 mod bundle;
 mod grid;
+mod outbox;
 mod session;
 mod value;
 

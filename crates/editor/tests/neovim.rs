@@ -148,6 +148,25 @@ fn diff() -> DiffBuffer {
 }
 
 #[tokio::test]
+async fn keys_typed_right_after_opening_a_file_go_to_it() {
+    let mut editor = Editor::start(&[("a.txt", "alpha\n"), ("b.txt", "beta\ngamma\n")]);
+    editor.open("a.txt", None, false);
+    editor.sees("alpha").await;
+    // Meanwhile the next requests pile up.
+    editor.session.input(":lua vim.uv.sleep(300)<CR>");
+    editor.open("b.txt", None, false);
+    editor.session.input("dd:w<CR>");
+    editor
+        .next_matching(|event, _| matches!(event, Event::Saved).then_some(()))
+        .await;
+    let read = |name: &str| std::fs::read_to_string(editor.root().join(name)).unwrap();
+    assert_eq!(
+        (read("a.txt"), read("b.txt")),
+        ("alpha\n".into(), "gamma\n".into())
+    );
+}
+
+#[tokio::test]
 async fn it_edits_and_saves_a_file() {
     let mut editor = Editor::start(&[("a.txt", "one\ntwo\n")]);
     editor.open("a.txt", Some(Position { line: 2, column: 1 }), false);
