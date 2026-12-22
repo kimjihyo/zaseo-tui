@@ -21,6 +21,8 @@ const MAX_INPUT_ROWS: usize = 10;
 const MAX_TAB_WIDTH: usize = 24;
 /// Rows the history keeps however tall the input gets.
 const MIN_HISTORY: u16 = 3;
+/// A blank row and the text, which stay however far the history is scrolled.
+const WORKING_ROWS: u16 = 2;
 
 /// Rendered entries, so that only what changed is laid out again.
 #[derive(Default)]
@@ -57,7 +59,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut His
     let [tabs_area, history_area, working_area, footer, settings_area] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(MIN_HISTORY),
-        Constraint::Length(u16::from(is_working)),
+        Constraint::Length(if is_working { WORKING_ROWS } else { 0 }),
         Constraint::Max(footer_height),
         Constraint::Length(1),
     ])
@@ -67,7 +69,12 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut His
     if is_working {
         let style = Style::new().fg(theme::INFO);
         let text = shimmer(" ◌ Working…", app.shimmer_step, style);
-        frame.render_widget(Line::from(text), working_area);
+        let last_row = Rect {
+            y: working_area.bottom().saturating_sub(1),
+            height: working_area.height.min(1),
+            ..working_area
+        };
+        frame.render_widget(Line::from(text), last_row);
     }
     let [request_area, input_area] = Layout::vertical([
         Constraint::Fill(1),
