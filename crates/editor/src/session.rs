@@ -174,6 +174,9 @@ impl Session {
                 vec![diff_value(diff), is_preview.into()],
                 Question::Nothing,
             ),
+            Command::UpdateDiff(diff) => {
+                self.call("update_diff", vec![diff_value(diff)], Question::Nothing);
+            }
             Command::Move(direction) => {
                 let key = match direction {
                     Direction::Left => "h",

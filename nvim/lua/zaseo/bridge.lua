@@ -45,6 +45,10 @@ function M.show_diff(diff, is_preview)
   end)
 end
 
+function M.update_diff(diff)
+  require("zaseo.diff").update(diff)
+end
+
 function M.move(key)
   local before = vim.api.nvim_get_current_win()
   vim.cmd.wincmd(key)

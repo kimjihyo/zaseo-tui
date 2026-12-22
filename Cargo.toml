@@ -21,6 +21,7 @@ unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+single_range_in_vec_init = "allow"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"

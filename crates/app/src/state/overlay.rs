@@ -1,0 +1,190 @@
+use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
+use nucleo_matcher::{Config, Matcher, Utf32Str};
+use zaseo_repo::StatusEntry;
+
+use super::list::ListCursor;
+use super::text_area::TextArea;
+
+/// Something drawn over the panes that takes the keyboard.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Overlay {
+    Confirm(Confirm),
+    Prompt(Prompt),
+    Picker(Picker),
+    Help(ListCursor),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Confirm {
+    pub question: String,
+    pub confirmed: Confirmed,
+}
+
+/// What happens on yes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confirmed {
+    Quit,
+    TrashEntry(String),
+    Restore(StatusEntry),
+    ArchiveChat(String),
+    ArchiveWorkspace(String),
+    SubmitStack,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prompt {
+    pub title: String,
+    pub text: TextArea,
+    pub takes_lines: bool,
+    pub purpose: Purpose,
+}
+
+/// What the typed text is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Purpose {
+    CreateEntry,
+    RenameEntry {
+        from: String,
+    },
+    NewWorktree {
+        project_id: String,
+    },
+    Comment {
+        path: String,
+        first_line: u32,
+        last_line: u32,
+    },
+    Answer,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickerItem {
+    pub label: String,
+    pub detail: String,
+    pub is_current: bool,
+    pub value: Picked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Picked {
+    File(String),
+    Model(String),
+    Thinking(String),
+    Mode(String),
+}
+
+/// A list narrowed by typing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picker {
+    pub title: &'static str,
+    pub query: TextArea,
+    pub is_loading: bool,
+    items: Vec<PickerItem>,
+    /// Indexes into `items`, best match first.
+    matches: Vec<usize>,
+    pub cursor: ListCursor,
+}
+
+const MAX_MATCHES: usize = 500;
+
+impl Picker {
+    pub fn new(title: &'static str, items: Vec<PickerItem>) -> Self {
+        let mut picker = Self {
+            title,
+            query: TextArea::default(),
+            is_loading: false,
+            items: Vec::new(),
+            matches: Vec::new(),
+            cursor: ListCursor::default(),
+        };
+        picker.set_items(items);
+        picker
+    }
+
+    pub fn loading(title: &'static str) -> Self {
+        Self {
+            is_loading: true,
+            ..Self::new(title, Vec::new())
+        }
+    }
+
+    pub fn set_items(&mut self, items: Vec<PickerItem>) {
+        self.is_loading = false;
+        self.items = items;
+        self.filter();
+        let current = self.shown().position(|item| item.is_current);
+        self.cursor.select(current.unwrap_or_default());
+    }
+
+    pub fn filter(&mut self) {
+        self.cursor.select(0);
+        let query = self.query.text().trim();
+        if query.is_empty() {
+            self.matches = (0..self.items.len().min(MAX_MATCHES)).collect();
+            return;
+        }
+        let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+        let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
+        let mut buffer = Vec::new();
+        let mut scored: Vec<(u32, usize)> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                let label = Utf32Str::new(&item.label, &mut buffer);
+                Some((pattern.score(label, &mut matcher)?, index))
+            })
+            .collect();
+        scored.sort_by_key(|(score, index)| (std::cmp::Reverse(*score), *index));
+        scored.truncate(MAX_MATCHES);
+        self.matches = scored.into_iter().map(|(_, index)| index).collect();
+    }
+
+    pub fn shown(&self) -> impl Iterator<Item = &PickerItem> {
+        self.matches
+            .iter()
+            .filter_map(|index| self.items.get(*index))
+    }
+
+    pub fn shown_count(&self) -> usize {
+        self.matches.len()
+    }
+
+    pub fn selected(&self) -> Option<&PickerItem> {
+        self.shown().nth(self.cursor.selected())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(path: &str) -> PickerItem {
+        PickerItem {
+            label: path.into(),
+            detail: String::new(),
+            is_current: false,
+            value: Picked::File(path.into()),
+        }
+    }
+
+    #[test]
+    fn typing_ranks_the_closest_names_first() {
+        let paths = ["src/other/manual.rs", "src/main.rs", "docs/readme.md"];
+        let mut picker = Picker::new("Files", paths.map(file).to_vec());
+        assert_eq!(picker.shown_count(), 3);
+        picker.query.insert("main");
+        picker.filter();
+        assert_eq!(picker.selected().unwrap().label, "src/main.rs");
+        picker.query.insert("zzz");
+        picker.filter();
+        assert_eq!(picker.selected(), None);
+    }
+
+    #[test]
+    fn the_current_choice_starts_selected() {
+        let mut items = ["a", "b"].map(file).to_vec();
+        items[1].is_current = true;
+        assert_eq!(Picker::new("", items).cursor.selected(), 1);
+    }
+}

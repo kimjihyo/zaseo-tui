@@ -1,0 +1,726 @@
+//! Drives the app with events the way a user and the outside world would.
+
+use std::path::PathBuf;
+
+use serde_json::json;
+use zaseo_editor::{Command, Direction as EditorDirection, Event as EditorEvent};
+use zaseo_paseo::{Event as PaseoEvent, Page, PermissionResponse, Request};
+use zaseo_repo::{
+    Change, ChangedFile, Commit, DiffLine, DiffLineKind, Entry, FileDiff, FileMatches, GraphRow,
+    History, LineMatch, PullRequest, PullRequestOverview, SearchResults, Staging, Status,
+    StatusEntry,
+};
+
+use super::*;
+use crate::state::event::{Mouse, MouseKind};
+use crate::state::job::{DiffSource, Outcome};
+use crate::state::panes::Direction;
+
+pub struct Driver {
+    pub app: App,
+    pub effects: Vec<Effect>,
+}
+
+impl Driver {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        let mut app = App::new(Startup {
+            root: "/alpha".into(),
+            session_id: "test".into(),
+            ..Startup::default()
+        });
+        let effects = app.handle(Event::Resize {
+            width: 200,
+            height: 50,
+        });
+        Self { app, effects }
+    }
+
+    /// Connected, with two workspaces and a chat in the first.
+    pub fn connected() -> Self {
+        let mut driver = Self::new();
+        driver.send(Event::Paseo(PaseoEvent::Connected));
+        driver.send(Event::Paseo(PaseoEvent::Workspaces(Page {
+            entries: ["alpha", "beta"]
+                .map(|id| {
+                    serde_json::from_value(json!({
+                        "id": id, "projectId": "project", "projectDisplayName": "Project",
+                        "workspaceDirectory": format!("/{id}"), "name": id,
+                    }))
+                    .unwrap()
+                })
+                .to_vec(),
+            is_first: true,
+            next_cursor: None,
+        })));
+        driver.agent(json!({}));
+        driver.effects.clear();
+        driver
+    }
+
+    pub fn agent(&mut self, extra: serde_json::Value) {
+        let mut agent = json!({
+            "id": "chat", "provider": "claude", "cwd": "/alpha", "workspaceId": "alpha",
+            "title": "First chat", "createdAt": "1",
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            agent[key] = value.clone();
+        }
+        let agent = serde_json::from_value(agent).unwrap();
+        self.send(Event::Paseo(PaseoEvent::AgentChanged(agent)));
+    }
+
+    pub fn send(&mut self, event: Event) {
+        let effects = self.app.handle(event);
+        self.effects.extend(effects);
+    }
+
+    /// Presses keys separated by spaces and returns only what they caused.
+    pub fn press(&mut self, keys: &str) -> Vec<Effect> {
+        self.effects.clear();
+        for name in keys.split(' ') {
+            self.send(Event::Key(Key::parse(name).unwrap()));
+        }
+        std::mem::take(&mut self.effects)
+    }
+
+    pub fn type_text(&mut self, text: &str) {
+        for character in text.chars() {
+            self.send(Event::Key(Key::plain(crate::input::key::Code::Char(
+                character,
+            ))));
+        }
+    }
+
+    pub fn finish(&mut self, outcome: Outcome) {
+        let root = self.app.root_path.clone();
+        self.send(Event::Job { root, outcome });
+    }
+
+    pub fn status(&mut self, entries: &[(&str, Change)]) {
+        let entries = entries
+            .iter()
+            .map(|(path, change)| StatusEntry {
+                path: path.to_string(),
+                change: *change,
+                staging: Staging::Unstaged,
+            })
+            .collect();
+        self.finish(Outcome::Status(Status {
+            branch: Some("main".into()),
+            entries,
+            ..Status::default()
+        }));
+    }
+
+    pub fn directory(&mut self, directory: &str, entries: &[(&str, bool)]) {
+        let entries = entries
+            .iter()
+            .map(|(path, is_directory)| Entry {
+                path: path.to_string(),
+                is_directory: *is_directory,
+                is_ignored: false,
+            })
+            .collect();
+        self.finish(Outcome::Directory {
+            directory: directory.into(),
+            entries,
+        });
+    }
+
+    fn focus(&self) -> Focus {
+        self.app.panes.focus()
+    }
+}
+
+pub fn file_diff(path: &str) -> FileDiff {
+    FileDiff {
+        path: path.into(),
+        change: Change::Modified,
+        is_binary: false,
+        additions: 1,
+        deletions: 0,
+        lines: vec![DiffLine {
+            kind: DiffLineKind::Added,
+            new_line: 1,
+            text: "new".into(),
+        }],
+    }
+}
+
+pub fn pull_request(number: u64) -> PullRequestOverview {
+    let pull_request: PullRequest = serde_json::from_value(json!({
+        "number": number, "title": "Add things", "state": "OPEN",
+        "url": format!("https://github.com/owner/repo/pull/{number}"),
+        "headRefName": "topic", "baseRefName": "main",
+        "additions": 12, "deletions": 3, "changedFiles": 2,
+    }))
+    .unwrap();
+    PullRequestOverview {
+        pull_request: Some(pull_request),
+        ..PullRequestOverview::default()
+    }
+}
+
+fn jobs(effects: &[Effect]) -> Vec<Job> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Job { job, .. } => Some(job.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn requests(effects: &[Effect]) -> Vec<Request> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Paseo(request) => Some(request.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn commands(effects: &[Effect]) -> Vec<Command> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Editor {
+                call: EditorCall::Command(command),
+                ..
+            } => Some(command.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn opened(effects: &[Effect]) -> Vec<(String, bool)> {
+    commands(effects)
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::Open {
+                path, is_preview, ..
+            } => Some((path, is_preview)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn text(effects: &[Effect]) -> String {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Editor {
+                call: EditorCall::Input(keys),
+                ..
+            } => Some(keys.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn it_starts_the_editor_at_its_panes_size() {
+    let driver = Driver::new();
+    let size = driver.app.root.editor.size.unwrap();
+    assert!(driver.effects.contains(&Effect::StartEditor {
+        root: "/alpha".into(),
+        width: size.0,
+        height: size.1,
+    }));
+}
+
+#[test]
+fn leader_moves_between_panes_even_with_the_korean_input_source() {
+    let mut driver = Driver::connected();
+    assert_eq!(driver.focus(), Focus::Composer);
+    driver.press("ctrl-a h");
+    assert_eq!(driver.focus(), Focus::Workspaces);
+    driver.press("ctrl-a ㅣ");
+    assert_eq!(driver.focus(), Focus::History);
+    driver.press("ctrl-a l");
+    assert_eq!(driver.focus(), Focus::Panel);
+}
+
+#[test]
+fn an_unfinished_sequence_expires() {
+    let mut driver = Driver::connected();
+    let effects = driver.press("ctrl-a");
+    let Some(Effect::After { timer, .. }) = effects.first() else {
+        panic!("no timer in {effects:?}");
+    };
+    driver.send(Event::Timer(*timer));
+    driver.press("h");
+    assert_eq!(driver.focus(), Focus::Composer);
+}
+
+#[test]
+fn the_editor_gets_every_key_but_the_leader() {
+    let mut driver = Driver::connected();
+    driver.app.panes.focus_on(Focus::Editor);
+    assert_eq!(text(&driver.press("i ctrl-p esc")), "i<C-p><Esc>");
+    assert_eq!(text(&driver.press("ctrl-a ctrl-a")), "<C-a>");
+}
+
+#[test]
+fn leaving_the_editor_waits_for_its_own_splits() {
+    let mut driver = Driver::connected();
+    driver.app.panes.focus_on(Focus::Editor);
+    let effects = driver.press("ctrl-a h");
+    assert_eq!(commands(&effects), [Command::Move(EditorDirection::Left)]);
+    assert_eq!(driver.focus(), Focus::Editor);
+    let mut answer = |did_move| {
+        driver.send(Event::Editor {
+            root: "/alpha".into(),
+            event: EditorEvent::Moved {
+                direction: EditorDirection::Left,
+                did_move,
+            },
+        });
+        driver.focus()
+    };
+    assert_eq!(answer(true), Focus::Editor);
+    assert_eq!(answer(false), Focus::Panel);
+}
+
+#[test]
+fn opening_a_workspace_switches_every_panel_and_keeps_the_old_state() {
+    let mut driver = Driver::connected();
+    driver.directory("", &[("a.rs", false)]);
+    driver.app.panes.focus_on(Focus::Workspaces);
+    let effects = driver.press("j enter");
+    assert_eq!(driver.app.root_path, PathBuf::from("/beta"));
+    assert!(effects.contains(&Effect::Watch {
+        root: "/beta".into()
+    }));
+    assert!(jobs(&effects).contains(&Job::LoadStatus));
+    assert!(!driver.app.root.project.is_loaded());
+    assert_eq!(driver.focus(), Focus::Composer);
+    driver.app.panes.focus_on(Focus::Workspaces);
+    driver.press("k o");
+    assert!(driver.app.root.project.is_loaded());
+}
+
+#[test]
+fn a_late_result_for_another_directory_is_not_shown() {
+    let mut driver = Driver::connected();
+    driver.send(Event::Job {
+        root: "/beta".into(),
+        outcome: Outcome::Files(vec!["x".into()]),
+    });
+    driver.send(Event::Job {
+        root: "/beta".into(),
+        outcome: Outcome::Directory {
+            directory: String::new(),
+            entries: Vec::new(),
+        },
+    });
+    assert!(!driver.app.root.project.is_loaded());
+}
+
+#[test]
+fn a_message_is_shown_at_once_and_sent() {
+    let mut driver = Driver::connected();
+    driver.type_text("hello");
+    driver.press("alt-enter");
+    driver.type_text("there");
+    let sent = requests(&driver.press("enter"));
+    let Some(Request::SendMessage { agent_id, text, .. }) = sent.first() else {
+        panic!("nothing sent: {sent:?}");
+    };
+    assert_eq!((agent_id.as_str(), text.as_str()), ("chat", "hello\nthere"));
+    assert_eq!(driver.app.chats.timeline("chat").unwrap().items.len(), 1);
+    assert!(requests(&driver.press("enter")).is_empty());
+}
+
+#[test]
+fn a_new_chat_starts_with_its_first_message() {
+    let mut driver = Driver::connected();
+    driver.press("esc n");
+    driver.type_text("hi");
+    let created = requests(&driver.press("enter"));
+    assert!(matches!(
+        created.as_slice(),
+        [Request::CreateAgent(agent)] if agent.workspace_id == "alpha" && agent.cwd == "/alpha"
+    ));
+    driver.effects.clear();
+    driver.send(Event::Paseo(PaseoEvent::AgentCreated {
+        agent_id: "new".into(),
+    }));
+    assert!(requests(&driver.effects).iter().any(
+        |request| matches!(request, Request::SendMessage { agent_id, text, .. } if agent_id == "new" && text == "hi")
+    ));
+}
+
+#[test]
+fn a_permission_request_is_answered_from_the_input() {
+    let mut driver = Driver::connected();
+    let request = json!([{"id": "p", "name": "Bash", "input": {"command": "ls"}}]);
+    driver.agent(json!({"pendingPermissions": request}));
+    let sent = requests(&driver.press("j enter"));
+    assert_eq!(
+        sent,
+        [Request::Respond {
+            agent_id: "chat".into(),
+            permission_id: "p".into(),
+            response: PermissionResponse::Deny {
+                action_id: None,
+                message: None
+            },
+        }]
+    );
+    assert!(!driver.app.is_answering());
+}
+
+#[test]
+fn a_request_never_takes_the_enter_of_a_half_written_message() {
+    let mut driver = Driver::connected();
+    driver.type_text("wait");
+    let request = json!([{"id": "p", "name": "Bash", "input": {"command": "rm"}}]);
+    driver.agent(json!({"pendingPermissions": request}));
+    let sent = requests(&driver.press("enter"));
+    assert!(matches!(sent.as_slice(), [Request::SendMessage { .. }]));
+    driver.type_text("more");
+    driver.press("tab");
+    assert!(driver.app.is_answering());
+}
+
+#[test]
+fn an_answer_can_be_typed_in_a_prompt() {
+    let mut driver = Driver::connected();
+    let request = json!([{"id": "p", "name": "AskUserQuestion", "input": {"questions": [
+        {"question": "Which?", "header": "Pick", "options": [{"label": "A"}]}
+    ]}}]);
+    driver.agent(json!({"pendingPermissions": request}));
+    driver.press("G enter");
+    driver.type_text("mine");
+    let sent = requests(&driver.press("enter"));
+    let [Request::Respond { response, .. }] = sent.as_slice() else {
+        panic!("not answered: {sent:?}");
+    };
+    let PermissionResponse::Allow { updated_input, .. } = response else {
+        panic!("denied");
+    };
+    assert_eq!(updated_input.as_ref().unwrap()["answers"]["Pick"], "mine");
+}
+
+#[test]
+fn panels_switch_from_every_panel_and_its_inputs() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a /");
+    assert_eq!(driver.app.panel, Panel::Search);
+    driver.press("ctrl-g");
+    assert_eq!(driver.app.panel, Panel::Git);
+    driver.press("i ctrl-p");
+    assert_eq!(driver.app.panel, Panel::Project);
+    driver.press("ctrl-g ctrl-a e");
+    assert_eq!(driver.app.panel, Panel::Project);
+}
+
+#[test]
+fn project_files_open_and_directories_unfold() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a e");
+    driver.directory("", &[("src", true), ("a.rs", false)]);
+    let loads = jobs(&driver.press("o"));
+    assert_eq!(
+        loads,
+        [Job::ListDirectory {
+            directory: "src".into()
+        }]
+    );
+    driver.directory("src", &[("src/lib.rs", false)]);
+    assert_eq!(
+        opened(&driver.press("j space")),
+        [("src/lib.rs".into(), true)]
+    );
+    assert_eq!(driver.focus(), Focus::Panel);
+    assert_eq!(opened(&driver.press("o")), [("src/lib.rs".into(), false)]);
+    assert_eq!(driver.focus(), Focus::Editor);
+}
+
+#[test]
+fn deleting_asks_first() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a e");
+    driver.directory("", &[("a.rs", false)]);
+    assert!(jobs(&driver.press("d n")).is_empty());
+    let trashed = jobs(&driver.press("d y"));
+    assert_eq!(
+        trashed,
+        [Job::TrashEntry {
+            path: "a.rs".into()
+        }]
+    );
+}
+
+#[test]
+fn a_change_shows_its_diff_and_the_file_itself_opens_with_a_capital_o() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a g");
+    driver.status(&[("a.rs", Change::Modified)]);
+    let loads = jobs(&driver.press("j enter"));
+    let [
+        Job::LoadDiff {
+            source,
+            is_update: false,
+        },
+    ] = loads.as_slice()
+    else {
+        panic!("{loads:?}");
+    };
+    driver.effects.clear();
+    driver.finish(Outcome::Diff {
+        source: source.clone(),
+        diff: file_diff("a.rs"),
+        is_update: false,
+    });
+    assert!(matches!(
+        commands(&driver.effects).as_slice(),
+        [Command::ShowDiff { diff, .. }] if diff.path == "a.rs"
+    ));
+    driver.press("ctrl-a g");
+    assert_eq!(opened(&driver.press("O")), [("a.rs".into(), false)]);
+    driver.effects.clear();
+    driver.status(&[("a.rs", Change::Modified)]);
+    assert!(matches!(
+        jobs(&driver.effects).as_slice(),
+        [Job::LoadDiff {
+            is_update: true,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn a_commit_unfolds_and_one_of_its_files_shows_alone() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a g tab");
+    driver.finish(Outcome::History(History {
+        commits: vec![Commit {
+            sha: "abcdef123".into(),
+            parents: vec!["parent".into()],
+            author: "Someone".into(),
+            time: 0,
+            subject: "Change".into(),
+            badges: Vec::new(),
+            tags: Vec::new(),
+            graph: GraphRow::default(),
+        }],
+        has_more: false,
+    }));
+    assert_eq!(jobs(&driver.press("o")).len(), 1);
+    driver.finish(Outcome::CommitFiles {
+        sha: "abcdef123".into(),
+        files: vec![ChangedFile {
+            path: "src/a.rs".into(),
+            change: Change::Modified,
+        }],
+    });
+    let loads = jobs(&driver.press("j o"));
+    assert_eq!(
+        loads,
+        [Job::LoadDiff {
+            source: DiffSource::Commit {
+                parent: Some("parent".into()),
+                sha: "abcdef123".into(),
+                path: "src/a.rs".into()
+            },
+            is_update: false
+        }]
+    );
+}
+
+#[test]
+fn committing_clears_the_message_only_once_it_worked() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a g i");
+    driver.type_text("fix: it");
+    let committed = jobs(&driver.press("enter"));
+    assert_eq!(
+        committed,
+        [Job::Commit {
+            message: "fix: it".into()
+        }]
+    );
+    assert!(
+        jobs(&driver.press("enter")).is_empty(),
+        "already committing"
+    );
+    driver.send(Event::JobFailed {
+        root: "/alpha".into(),
+        message: "hook failed".into(),
+    });
+    assert_eq!(driver.app.root.changes.message.text(), "fix: it");
+    driver.finish(Outcome::Committed);
+    assert_eq!(driver.app.root.changes.message.text(), "");
+}
+
+#[test]
+fn search_waits_for_typing_to_pause_then_previews_and_opens() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a /");
+    driver.effects.clear();
+    driver.type_text("ne");
+    let timers: Vec<Timer> = driver
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::After { timer, .. } => Some(*timer),
+            _ => None,
+        })
+        .collect();
+    driver.effects.clear();
+    for timer in timers {
+        driver.send(Event::Timer(timer));
+    }
+    let searches = jobs(&driver.effects);
+    let [
+        Job::Search {
+            generation,
+            options,
+        },
+    ] = searches.as_slice()
+    else {
+        panic!("{searches:?}");
+    };
+    assert_eq!(options.query, "ne");
+    let line = LineMatch {
+        line: 3,
+        text: "a needle".into(),
+        highlights: vec![2..4],
+    };
+    driver.finish(Outcome::Search {
+        generation: *generation,
+        result: Ok(SearchResults {
+            files: vec![FileMatches {
+                path: "a.rs".into(),
+                lines: vec![line],
+            }],
+            is_limited: false,
+        }),
+    });
+    assert_eq!(opened(&driver.press("enter j")), [("a.rs".into(), true)]);
+    assert_eq!(driver.focus(), Focus::Panel);
+    assert_eq!(opened(&driver.press("enter")), [("a.rs".into(), false)]);
+    assert_eq!(driver.focus(), Focus::Editor);
+}
+
+#[test]
+fn a_pull_request_opens_into_its_files_inside_the_app() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a r");
+    driver.finish(Outcome::PullRequest(Ok(pull_request(7))));
+    let loads = jobs(&driver.press("o"));
+    assert_eq!(loads, [Job::LoadPullRequestFiles { number: 7 }]);
+    driver.effects.clear();
+    driver.finish(Outcome::PullRequestFiles {
+        number: 7,
+        files: vec![file_diff("a.rs"), file_diff("b.rs")],
+    });
+    let shown = commands(&driver.effects);
+    assert!(matches!(shown.as_slice(), [Command::ShowDiff { diff, .. }] if diff.path == "a.rs"));
+    let shown = commands(&driver.press("j o"));
+    assert!(matches!(shown.as_slice(), [Command::ShowDiff { diff, .. }] if diff.path == "b.rs"));
+    driver.press("ctrl-a r v");
+    assert!(driver.app.root.pull_request.is_viewed("b.rs"));
+    let opened = driver.press("esc");
+    assert!(opened.is_empty() && driver.app.root.pull_request.review.is_none());
+}
+
+#[test]
+fn comments_on_lines_end_up_in_the_draft() {
+    let mut driver = Driver::connected();
+    driver.type_text("Please");
+    driver.app.panes.focus_on(Focus::Editor);
+    assert_eq!(commands(&driver.press("ctrl-a c")), [Command::AskSelection]);
+    driver.send(Event::Editor {
+        root: "/alpha".into(),
+        event: EditorEvent::Selection {
+            path: "a.rs".into(),
+            first_line: 2,
+            last_line: 4,
+        },
+    });
+    driver.type_text("tidy up");
+    driver.press("enter ctrl-a enter");
+    assert_eq!(driver.focus(), Focus::Composer);
+    let chat = driver.app.shown_chat();
+    assert_eq!(
+        driver.app.chats.draft(&chat).unwrap().text(),
+        "Please\n\n- `a.rs:2-4`: tidy up"
+    );
+    assert!(driver.app.root.comments.is_empty());
+}
+
+#[test]
+fn quitting_with_unsaved_files_asks_first() {
+    let mut driver = Driver::connected();
+    assert!(driver.press("ctrl-a q").contains(&Effect::Quit));
+    driver.send(Event::Editor {
+        root: "/alpha".into(),
+        event: EditorEvent::UnsavedCount(2),
+    });
+    assert!(!driver.press("ctrl-a q").contains(&Effect::Quit));
+    assert!(driver.press("y").contains(&Effect::Quit));
+}
+
+#[test]
+fn a_neovim_that_quits_starts_again_but_a_broken_one_does_not() {
+    let mut driver = Driver::connected();
+    let exit = Event::Editor {
+        root: "/alpha".into(),
+        event: EditorEvent::Exited,
+    };
+    driver.send(Event::Editor {
+        root: "/alpha".into(),
+        event: EditorEvent::Redraw(vec![zaseo_editor::GridChange::Resize {
+            width: 10,
+            height: 5,
+        }]),
+    });
+    driver.effects.clear();
+    driver.send(exit.clone());
+    let restarts = |effects: &[Effect]| {
+        effects
+            .iter()
+            .filter(|effect| matches!(effect, Effect::StartEditor { .. }))
+            .count()
+    };
+    assert_eq!(restarts(&driver.effects), 1);
+    driver.effects.clear();
+    driver.send(exit);
+    assert_eq!(restarts(&driver.effects), 0);
+    assert!(driver.app.root.editor.is_broken);
+}
+
+#[test]
+fn a_click_selects_and_opens_what_is_under_it() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a e");
+    driver.directory("", &[("a.rs", false), ("b.rs", false)]);
+    driver.app.hits = vec![Hit {
+        area: Rect::new(5, 5, 10, 1),
+        target: HitTarget::PanelRow(1),
+    }];
+    driver.effects.clear();
+    driver.send(Event::Mouse(Mouse {
+        kind: MouseKind::Press,
+        column: 6,
+        row: 5,
+    }));
+    assert_eq!(opened(&driver.effects), [("b.rs".into(), false)]);
+}
+
+#[test]
+fn every_shortcut_does_something_in_its_place() {
+    for binding in crate::input::keymap::BINDINGS {
+        let mut driver = Driver::connected();
+        // `run` asserts that some part of the app takes the action.
+        driver.app.run(binding.action);
+    }
+    let mut panes = Driver::connected().app.panes;
+    panes.focus_toward(Direction::Left);
+    assert_eq!(panes.focus(), Focus::Workspaces);
+}

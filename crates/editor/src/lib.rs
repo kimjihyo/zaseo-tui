@@ -76,6 +76,8 @@ pub enum Command {
         diff: DiffBuffer,
         is_preview: bool,
     },
+    /// Updates the buffer of a diff if it is open, without showing it.
+    UpdateDiff(DiffBuffer),
     /// Moves to the window in this direction; answered by [`Event::Moved`].
     Move(Direction),
     /// Asks which lines are selected; answered by [`Event::Selection`].

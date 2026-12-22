@@ -1,0 +1,5 @@
+#!/bin/sh
+# Writes docs/keys.md from the shortcut table.
+set -eu
+cd "$(dirname "$0")/.."
+UPDATE_KEYS=1 cargo test -q -p zaseo --lib the_document_lists_every_shortcut

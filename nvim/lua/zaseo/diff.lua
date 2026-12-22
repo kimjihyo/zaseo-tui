@@ -57,14 +57,9 @@ local function first_change(lines)
 end
 
 -- `diff` is { key, title, path, lines = { { kind, line, text } } }.
-function M.show(diff)
-  local buffer = buffers[diff.key]
-  local is_new = not (buffer and vim.api.nvim_buf_is_valid(buffer))
-  if is_new then
-    buffer = create(diff.key)
-  end
+local function fill(buffer, diff)
   local texts = vim.tbl_map(function(line)
-    return line.kind == "gap" and GAP_TEXT or line.text:gsub("\n", " ")
+    return line.kind == "gap" and GAP_TEXT or (line.text:gsub("\n", " "))
   end, diff.lines)
   vim.bo[buffer].modifiable = true
   vim.api.nvim_buf_set_lines(buffer, 0, -1, false, #texts > 0 and texts or { "No changes" })
@@ -79,12 +74,32 @@ function M.show(diff)
   end
   vim.b[buffer].zaseo_title = diff.title
   vim.b[buffer].zaseo_diff = { path = diff.path, file_lines = file_lines }
-  if is_new then
-    highlight_as(buffer, diff.path)
+end
+
+local function find(key)
+  local buffer = buffers[key]
+  return buffer and vim.api.nvim_buf_is_valid(buffer) and buffer or nil
+end
+
+function M.update(diff)
+  local buffer = find(diff.key)
+  if buffer then
+    fill(buffer, diff)
   end
-  local was_shown = vim.api.nvim_get_current_buf() == buffer
+end
+
+function M.show(diff)
+  local buffer = find(diff.key)
+  local was_shown = buffer == vim.api.nvim_get_current_buf()
+  if not buffer then
+    buffer = create(diff.key)
+    fill(buffer, diff)
+    highlight_as(buffer, diff.path)
+  else
+    fill(buffer, diff)
+  end
   vim.api.nvim_set_current_buf(buffer)
-  if is_new or not was_shown then
+  if not was_shown then
     vim.api.nvim_win_set_cursor(0, { first_change(diff.lines), 0 })
     vim.cmd("normal! zz")
   end

@@ -1,0 +1,370 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ratatui::layout::Rect;
+use zaseo_editor::Command as EditorCommand;
+
+use super::chats::{ChatId, Chats};
+use super::event::{Event, Timer};
+use super::job::{EditorCall, Effect, Job};
+use super::layout::{Areas, Widths, inside};
+use super::overlay::Overlay;
+use super::panel::Panel;
+use super::panes::{Focus, Pane, Panes};
+use super::root::{EditorPane, GitTab, Root};
+use super::saved::Saved;
+use super::workspaces::Workspaces;
+use crate::input::key::Key;
+use crate::input::motion::MotionParser;
+
+mod chat;
+mod daemon;
+mod editor;
+mod git;
+mod jobs;
+mod keys;
+mod mouse;
+mod overlays;
+mod project;
+mod pull_request;
+mod search;
+#[cfg(test)]
+pub mod tests;
+mod workspace;
+
+pub use mouse::{Hit, HitTarget};
+
+const NOTICE_LASTS: Duration = Duration::from_secs(6);
+/// Neovims kept running for directories that don't show.
+const MAX_IDLE_EDITORS: usize = 3;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Connection {
+    Connecting,
+    Connected,
+    Lost(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    pub is_error: bool,
+}
+
+/// How the app starts.
+#[derive(Debug, Clone, Default)]
+pub struct Startup {
+    pub root: PathBuf,
+    /// The user named the directory, so no other workspace replaces it.
+    pub is_root_chosen: bool,
+    pub saved: Saved,
+    /// Makes this run's message ids unlike any other's.
+    pub session_id: String,
+}
+
+pub struct App {
+    pub panes: Panes,
+    pub panel: Panel,
+    pub widths: Widths,
+    pub window: Rect,
+    pub connection: Connection,
+    pub workspaces: Workspaces,
+    pub chats: Chats,
+    pub root_path: PathBuf,
+    pub root: Root,
+    /// Directories opened before, by path.
+    other_roots: HashMap<PathBuf, Root>,
+    /// Most recent last.
+    recent_roots: Vec<PathBuf>,
+    pub overlay: Option<Overlay>,
+    pub notice: Option<Notice>,
+    notice_generation: u64,
+    /// What the last draw put where, for the mouse.
+    pub hits: Vec<Hit>,
+    pressed_keys: Vec<Key>,
+    key_generation: u64,
+    motion: MotionParser,
+    session_id: String,
+    sent_messages: u64,
+    is_root_chosen: bool,
+    effects: Vec<Effect>,
+    /// Goes out after Neovim was started for it.
+    editor_effects: Vec<Effect>,
+}
+
+impl App {
+    pub fn new(startup: Startup) -> Self {
+        let Startup {
+            root,
+            is_root_chosen,
+            saved,
+            session_id,
+        } = startup;
+        let mut app = Self {
+            panes: Panes::new(saved.panes),
+            panel: saved.panel,
+            widths: saved.widths,
+            window: Rect::default(),
+            connection: Connection::Connecting,
+            workspaces: Workspaces::default(),
+            chats: Chats::default(),
+            root_path: root,
+            root: Root::default(),
+            other_roots: HashMap::new(),
+            recent_roots: Vec::new(),
+            overlay: None,
+            notice: None,
+            notice_generation: 0,
+            hits: Vec::new(),
+            pressed_keys: Vec::new(),
+            key_generation: 0,
+            motion: MotionParser::default(),
+            session_id,
+            sent_messages: 0,
+            is_root_chosen,
+            effects: Vec::new(),
+            editor_effects: Vec::new(),
+        };
+        app.chats.settings = saved.chat;
+        app.enter_root();
+        app
+    }
+
+    pub fn saved(&self) -> Saved {
+        Saved {
+            root: Some(self.root_path.clone()),
+            panes: self.panes.open_panes().collect(),
+            panel: self.panel,
+            widths: self.widths,
+            chat: self.chats.settings.clone(),
+        }
+    }
+
+    pub fn handle(&mut self, event: Event) -> Vec<Effect> {
+        match event {
+            Event::Key(key) => self.press(key),
+            Event::Paste(text) => self.paste(&text),
+            Event::Mouse(mouse) => self.use_mouse(mouse),
+            Event::Resize { width, height } => self.window = Rect::new(0, 0, width, height),
+            Event::Timer(timer) => self.ring(timer),
+            Event::Paseo(event) => self.hear_daemon(event),
+            Event::PaseoUnavailable(reason) => self.connection = Connection::Lost(reason),
+            Event::Job { root, outcome } => self.finish_job(&root, outcome),
+            Event::JobFailed { root, message } => self.fail_job(&root, message),
+            Event::FilesChanged { root } => self.refresh_files(&root),
+            Event::Editor { root, event } => self.hear_editor(&root, event),
+            Event::Shell { root, event } => self.hear_shell(&root, event),
+        }
+        let chat = self.shown_chat();
+        self.chats.sync_form(&chat);
+        self.fit_processes();
+        self.effects.append(&mut self.editor_effects);
+        std::mem::take(&mut self.effects)
+    }
+
+    fn ring(&mut self, timer: Timer) {
+        match timer {
+            Timer::KeySequence(generation) if generation == self.key_generation => {
+                self.pressed_keys.clear();
+            }
+            Timer::Search(generation) => self.run_search(generation),
+            Timer::ClearNotice(generation) if generation == self.notice_generation => {
+                self.notice = None;
+            }
+            Timer::KeySequence(_) | Timer::ClearNotice(_) => {}
+        }
+    }
+
+    fn say(&mut self, text: impl Into<String>) {
+        self.show_notice(text.into(), false);
+    }
+
+    fn complain(&mut self, text: impl Into<String>) {
+        self.show_notice(text.into(), true);
+    }
+
+    fn show_notice(&mut self, text: String, is_error: bool) {
+        self.notice = Some(Notice { text, is_error });
+        self.notice_generation += 1;
+        self.effects.push(Effect::After {
+            delay: NOTICE_LASTS,
+            timer: Timer::ClearNotice(self.notice_generation),
+        });
+    }
+
+    fn start_job(&mut self, job: Job) {
+        self.effects.push(Effect::Job {
+            root: self.root_path.clone(),
+            job,
+        });
+    }
+
+    fn root_at(&mut self, path: &Path) -> Option<&mut Root> {
+        if path == self.root_path {
+            Some(&mut self.root)
+        } else {
+            self.other_roots.get_mut(path)
+        }
+    }
+
+    fn unsaved_count(&self) -> usize {
+        let others = self.other_roots.values().map(|root| &root.editor);
+        others
+            .chain([&self.root.editor])
+            .map(|editor| editor.unsaved_count)
+            .sum()
+    }
+
+    pub fn areas(&self) -> Areas {
+        Areas::new(self.window, &self.panes, self.widths)
+    }
+
+    /// The chat the chat pane shows.
+    pub fn shown_chat(&self) -> ChatId {
+        let workspace_id = self
+            .workspaces
+            .active()
+            .map(|workspace| workspace.id.as_str())
+            .unwrap_or_default();
+        self.chats.shown_in(workspace_id)
+    }
+
+    /// Shows another directory in the panel, the editor and the terminal.
+    fn switch_root(&mut self, path: PathBuf) {
+        if path == self.root_path {
+            return;
+        }
+        let next = self.other_roots.remove(&path).unwrap_or_default();
+        let previous = std::mem::replace(&mut self.root, next);
+        let previous_path = std::mem::replace(&mut self.root_path, path);
+        self.other_roots.insert(previous_path, previous);
+        self.enter_root();
+        self.effects.push(Effect::SaveState);
+    }
+
+    fn enter_root(&mut self) {
+        let path = self.root_path.clone();
+        self.recent_roots.retain(|recent| *recent != path);
+        self.recent_roots.push(path.clone());
+        self.effects.push(Effect::Watch { root: path });
+        self.start_job(Job::LoadStatus);
+        if self.root.project.is_loaded() {
+            self.reload_directories();
+        }
+        self.load_panel();
+        self.stop_idle_editors();
+    }
+
+    fn stop_idle_editors(&mut self) {
+        let idle: Vec<PathBuf> = self
+            .recent_roots
+            .iter()
+            .rev()
+            .skip(1)
+            .filter(|path| {
+                self.other_roots
+                    .get(*path)
+                    .is_some_and(|root| root.editor.size.is_some())
+            })
+            .skip(MAX_IDLE_EDITORS)
+            .cloned()
+            .collect();
+        for path in idle {
+            if let Some(root) = self.other_roots.get_mut(&path)
+                && root.editor.unsaved_count == 0
+            {
+                root.editor = EditorPane::default();
+                self.effects.push(Effect::StopEditor { root: path });
+            }
+        }
+    }
+
+    /// Loads what the panel shows if it hasn't been yet.
+    fn load_panel(&mut self) {
+        match self.panel {
+            Panel::Project if !self.root.project.is_loaded() => {
+                self.start_job(Job::ListDirectory {
+                    directory: String::new(),
+                });
+            }
+            Panel::Git if !self.root.commits.is_loaded() => {
+                let limit = self.root.commits.limit();
+                self.start_job(Job::LoadHistory { limit });
+            }
+            Panel::PullRequest if !self.root.pull_request.is_loaded() => self.load_pull_request(),
+            _ => {}
+        }
+    }
+
+    fn show_panel(&mut self, panel: Panel) {
+        self.panel = panel;
+        self.panes.focus_on(Focus::Panel);
+        self.load_panel();
+        match panel {
+            Panel::Search => self.focus_query(),
+            Panel::Git if self.root.git_tab == GitTab::Changes => {
+                self.root.changes.is_writing_message = false;
+            }
+            _ => {}
+        }
+        self.effects.push(Effect::SaveState);
+    }
+
+    /// Starts Neovim and the shell for the panes that show, and keeps them as
+    /// large as their panes.
+    fn fit_processes(&mut self) {
+        if self.window.is_empty() {
+            return;
+        }
+        let areas = self.areas();
+        let root = self.root_path.clone();
+        if let Some(area) = areas.editor.map(inside)
+            && !self.root.editor.is_broken
+        {
+            let size = (area.width, area.height);
+            let previous = self.root.editor.size.replace(size);
+            let (width, height) = size;
+            if previous.is_none() {
+                self.effects.push(Effect::StartEditor {
+                    root: root.clone(),
+                    width,
+                    height,
+                });
+            } else if previous != Some(size) {
+                self.call_editor(EditorCall::Resize { width, height });
+            }
+        }
+        if let Some(area) = areas.terminal.map(inside) {
+            self.fit_shell(root, area.width, area.height);
+        }
+    }
+
+    fn call_editor(&mut self, call: EditorCall) {
+        self.editor_effects.push(Effect::Editor {
+            root: self.root_path.clone(),
+            call,
+        });
+    }
+
+    fn command_editor(&mut self, command: EditorCommand) {
+        self.call_editor(EditorCall::Command(command));
+    }
+
+    fn is_editor_running(&self) -> bool {
+        self.root.editor.size.is_some()
+    }
+
+    fn adjust_width(&mut self, is_wider: bool) {
+        self.widths.adjust(self.panes.focus().pane(), is_wider);
+        self.effects.push(Effect::SaveState);
+    }
+
+    fn toggle_pane(&mut self, pane: Pane) {
+        self.panes.toggle(pane);
+        if pane == Pane::Panel {
+            self.load_panel();
+        }
+        self.effects.push(Effect::SaveState);
+    }
+}
