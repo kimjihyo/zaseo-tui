@@ -1,0 +1,20 @@
+---
+source: crates/app/src/view/tests.rs
+expression: screen.draw()
+---
+┌ Workspaces ──────────────────┐┌ alpha ────────────────────────────────┐┌ Project  Git  PR  Search ────────────┐┌ Editor ───────────────────────────────────────────────┐
+│  1 ▾ Project                 ││ First chat                            ││ Search  ne                           ││                                                       │
+│  2   · alpha                 ││ Loading…                              ││          Aa   word   .*   ignored    ││                                                       │
+│  1   · beta                  ││                                       ││ Include                              ││                                                       │
+│                              ││                                       ││ Exclude                              ││                                                       │
+│                              ││                                       ││ 1 result in 1 file (cut off)         ││                                                       │
+│                              ││                                       ││  1 ▾ a.rs src                       1││                                                       │
+│                              ││                                       ││  1   let a = needle;                 ││                                                       │
+│                              ││                                       ││                                      ││                                                       │
+│                              ││                                       ││                                      ││                                                       │
+│                              ││                                       ││                                      ││                                                       │
+│                              ││───────────────────────────────────────││                                      ││                                                       │
+│                              ││ Message the agent                     ││                                      ││                                                       │
+│                              ││ Default model                         ││                                      ││                                                       │
+└──────────────────────────────┘└───────────────────────────────────────┘└──────────────────────────────────────┘└───────────────────────────────────────────────────────┘
+ list chat panel editor term │ alpha                                                                                                                        ctrl-a ? help

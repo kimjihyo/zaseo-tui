@@ -1,0 +1,461 @@
+//! Snapshots of the screen. After changing how something looks, run
+//! `cargo insta review`, or `INSTA_UPDATE=always cargo test`.
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::layout::Position;
+use ratatui::text::Span;
+use serde_json::{Value, json};
+use zaseo_editor::{Cell, Event as EditorEvent, GridChange, Highlight};
+use zaseo_paseo::Event as PaseoEvent;
+use zaseo_repo::{
+    Change, ChangedFile, Commit, FileMatches, GraphCell, GraphColor, GraphRow, History, LineMatch,
+    RefBadge, SearchResults, Stack, StackBranch,
+};
+use zaseo_shell::Event as ShellEvent;
+
+use super::*;
+use crate::state::app::tests::{Driver, file_diff, pull_request};
+use crate::state::event::{Event, Mouse, MouseKind};
+use crate::state::job::{Effect, Job, Outcome};
+
+struct Screen {
+    driver: Driver,
+    view: View,
+    terminal: Terminal<TestBackend>,
+}
+
+impl Screen {
+    fn new(width: u16, height: u16) -> Self {
+        let mut screen = Self {
+            driver: Driver::connected(),
+            view: View::default(),
+            terminal: Terminal::new(TestBackend::new(width, height)).unwrap(),
+        };
+        screen.driver.send(Event::Resize { width, height });
+        screen
+    }
+
+    fn draw(&mut self) -> String {
+        self.terminal
+            .draw(|frame| self.view.draw(&mut self.driver.app, frame))
+            .unwrap();
+        let buffer = self.terminal.backend().buffer();
+        let rows: Vec<String> = buffer
+            .area
+            .rows()
+            .map(|row| {
+                let mut hidden = 0;
+                let mut text = String::new();
+                for position in row.positions() {
+                    let symbol = buffer[position].symbol();
+                    if hidden > 0 {
+                        hidden -= 1;
+                        continue;
+                    }
+                    hidden = Span::raw(symbol).width().saturating_sub(1);
+                    text.push_str(symbol);
+                }
+                text.trim_end().to_string()
+            })
+            .collect();
+        rows.join("\n")
+    }
+
+    /// Where a text is on the screen.
+    fn find(&mut self, text: &str) -> Position {
+        let drawn = self.draw();
+        for (y, row) in (0..).zip(drawn.lines()) {
+            if let Some((before, _)) = row.split_once(text) {
+                let x = u16::try_from(Span::raw(before).width()).unwrap();
+                return Position::new(x, y);
+            }
+        }
+        panic!("`{text}` is not in\n{drawn}");
+    }
+
+    fn click(&mut self, text: &str) {
+        let Position { x, y } = self.find(text);
+        self.driver.send(Event::Mouse(Mouse {
+            kind: MouseKind::Press,
+            column: x,
+            row: y,
+        }));
+    }
+
+    fn timeline(&mut self, items: &[Value]) {
+        let entries: Vec<Value> = (1..)
+            .zip(items)
+            .map(|(seq, item)| json!({"item": item, "seqEnd": seq}))
+            .collect();
+        let page = serde_json::from_value(json!({
+            "agentId": "chat", "direction": "tail", "epoch": "e", "entries": entries,
+        }));
+        let page = PaseoEvent::Timeline(page.unwrap());
+        self.driver.send(Event::Paseo(page));
+    }
+
+    fn root_event(&mut self, make: impl FnOnce(std::path::PathBuf) -> Event) {
+        let root = self.driver.app.root_path.clone();
+        self.driver.send(make(root));
+    }
+
+    fn fill_editor(&mut self, lines: &[&str]) {
+        let (width, height) = self.driver.app.root.editor.size.unwrap();
+        let mut changes = vec![
+            GridChange::Resize {
+                width: width.into(),
+                height: height.into(),
+            },
+            GridChange::Highlight(
+                1,
+                Highlight {
+                    is_bold: true,
+                    ..Highlight::default()
+                },
+            ),
+            GridChange::Cursor { row: 1, column: 2 },
+        ];
+        changes.extend(lines.iter().enumerate().map(|(row, line)| {
+            GridChange::Line {
+                row,
+                column: 0,
+                cells: line
+                    .chars()
+                    .flat_map(|character| {
+                        let text = character.to_string();
+                        // Neovim leaves the other half of a wide one empty.
+                        let rest = Span::raw(&text).width().saturating_sub(1);
+                        std::iter::once(text).chain(std::iter::repeat_n(String::new(), rest))
+                    })
+                    .map(|text| Cell {
+                        text: text.into(),
+                        highlight: 1,
+                    })
+                    .collect(),
+            }
+        }));
+        self.root_event(|root| Event::Editor {
+            root,
+            event: EditorEvent::Redraw(changes),
+        });
+    }
+}
+
+fn conversation() -> Vec<Value> {
+    let shell = json!({
+        "type": "tool_call", "callId": "t1", "name": "Bash", "status": "completed",
+        "detail": {"type": "shell", "command": "cargo test", "output": "42 passed"},
+    });
+    vec![
+        json!({"type": "user_message", "text": "테스트를 돌려줘", "messageId": "u"}),
+        json!({"type": "reasoning", "text": "I should run the tests."}),
+        shell,
+        json!({
+            "type": "assistant_message", "messageId": "a",
+            "text": "All **42** tests pass:\n\n- `state`\n- `view`",
+        }),
+    ]
+}
+
+#[test]
+fn the_whole_window() {
+    let mut screen = Screen::new(170, 32);
+    screen
+        .driver
+        .directory("", &[("src", true), ("README.md", false)]);
+    screen.driver.status(&[("README.md", Change::Modified)]);
+    screen.timeline(&conversation());
+    screen.fill_editor(&[" README.md ", "1 # Alpha", "1 한글"]);
+    insta::assert_snapshot!(screen.draw());
+}
+
+#[test]
+fn a_chat_with_open_tools_and_a_request() {
+    let mut screen = Screen::new(80, 30);
+    screen.driver.press("ctrl-a z");
+    screen.timeline(&conversation());
+    screen.driver.agent(json!({
+        "status": "running",
+        "pendingPermissions": [{"id": "p", "name": "Bash", "input": {"command": "rm -r target"}}],
+        "lastUsage": {"contextWindowMaxTokens": 200, "contextWindowUsedTokens": 150},
+    }));
+    screen.click("Shell cargo test");
+    insta::assert_snapshot!(screen.draw());
+}
+
+#[test]
+fn a_question_with_several_answers() {
+    let mut screen = Screen::new(80, 24);
+    screen.driver.press("ctrl-a z");
+    screen.driver.agent(json!({"pendingPermissions": [
+        {"id": "p", "name": "AskUserQuestion", "input": {"questions": [{
+            "question": "Which panes?", "header": "Panes", "multiSelect": true,
+            "options": [{"label": "Chat", "description": "Talk"}, {"label": "Editor"}],
+        }]}}
+    ]}));
+    screen.click("Editor");
+    insta::assert_snapshot!(screen.draw());
+}
+
+#[test]
+fn the_git_panel() {
+    let mut screen = Screen::new(170, 24);
+    screen.driver.press("ctrl-a g");
+    screen.driver.status(&[
+        ("src/deep/changed.rs", Change::Modified),
+        ("gone.rs", Change::Deleted),
+        ("new.rs", Change::Untracked),
+    ]);
+    screen.driver.press("i");
+    screen.driver.type_text("feat: 새 기능");
+    insta::assert_snapshot!(screen.draw());
+}
+
+fn history() -> History {
+    let cell = |glyph, color| GraphCell { glyph, color };
+    let commit = |sha: &str, subject: &str, badges: Vec<RefBadge>| Commit {
+        sha: sha.repeat(8),
+        parents: vec!["parent".into()],
+        author: "Someone".into(),
+        time: 0,
+        subject: subject.into(),
+        badges,
+        tags: vec!["v1".into()],
+        graph: GraphRow {
+            cells: vec![cell('●', GraphColor::Local), cell(' ', GraphColor::Local)],
+            cells_below: vec![cell('│', GraphColor::Local), cell(' ', GraphColor::Local)],
+        },
+    };
+    let badge = RefBadge {
+        name: "main".into(),
+        color: GraphColor::Local,
+    };
+    History {
+        commits: vec![
+            commit("ab", "Second", vec![badge]),
+            commit("cd", "First", Vec::new()),
+        ],
+        has_more: false,
+    }
+}
+
+#[test]
+fn the_commit_history() {
+    let mut screen = Screen::new(170, 16);
+    screen.driver.press("ctrl-a g tab");
+    screen.driver.finish(Outcome::History(history()));
+    screen.driver.press("o");
+    screen.driver.finish(Outcome::CommitFiles {
+        sha: "ab".repeat(8),
+        files: vec![ChangedFile {
+            path: "src/a.rs".into(),
+            change: Change::Added,
+        }],
+    });
+    insta::assert_snapshot!(screen.draw());
+}
+
+fn stack_branch(name: &str, number: u64) -> StackBranch {
+    StackBranch {
+        name: name.into(),
+        is_current: number == 2,
+        is_merged: false,
+        is_draft: false,
+        needs_rebase: number == 1,
+        number: Some(number),
+    }
+}
+
+#[test]
+fn the_pull_request_and_its_stack() {
+    let mut screen = Screen::new(170, 20);
+    screen.driver.press("ctrl-a r");
+    let mut overview = pull_request(2);
+    overview.stack = Some(Stack {
+        trunk: "main".into(),
+        branches: vec![stack_branch("bottom", 1), stack_branch("topic", 2)],
+    });
+    screen.driver.finish(Outcome::PullRequest(Ok(overview)));
+    insta::assert_snapshot!("pull_request", screen.draw());
+
+    screen.driver.press("o");
+    screen.driver.finish(Outcome::PullRequestFiles {
+        number: 2,
+        files: vec![file_diff("src/view/a.rs"), file_diff("src/view/b.rs")],
+    });
+    screen.driver.press("j j space");
+    insta::assert_snapshot!("pull_request_files", screen.draw());
+}
+
+fn search(screen: &mut Screen) {
+    screen.driver.press("ctrl-a /");
+    screen.driver.type_text("ne");
+    let timers: Vec<_> = screen
+        .driver
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::After { timer, .. } => Some(*timer),
+            _ => None,
+        })
+        .collect();
+    for timer in timers {
+        screen.driver.send(Event::Timer(timer));
+    }
+    let generation = screen
+        .driver
+        .effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Job {
+                job: Job::Search { generation, .. },
+                ..
+            } => Some(*generation),
+            _ => None,
+        });
+    let line = LineMatch {
+        line: 3,
+        text: "    let a = needle;".into(),
+        highlights: vec![12..14],
+    };
+    screen.driver.finish(Outcome::Search {
+        generation: generation.unwrap(),
+        result: Ok(SearchResults {
+            files: vec![FileMatches {
+                path: "src/a.rs".into(),
+                lines: vec![line],
+            }],
+            is_limited: true,
+        }),
+    });
+}
+
+#[test]
+fn the_search_panel() {
+    let mut screen = Screen::new(170, 16);
+    search(&mut screen);
+    insta::assert_snapshot!(screen.draw());
+    let found = screen.find("needle");
+    let backend = screen.terminal.backend();
+    assert_eq!(backend.buffer()[found].bg, theme::SEARCH_MATCH);
+}
+
+#[test]
+fn the_file_finder_and_the_help() {
+    let mut screen = Screen::new(100, 24);
+    screen.driver.press("ctrl-a p");
+    let files = ["src/a.rs", "src/b.rs"].map(String::from).to_vec();
+    screen.driver.finish(Outcome::Files(files));
+    screen.driver.type_text("b");
+    insta::assert_snapshot!("file_finder", screen.draw());
+    screen.driver.press("esc ctrl-a ?");
+    insta::assert_snapshot!("help", screen.draw());
+}
+
+#[test]
+fn the_terminal_shows_the_shells_output() {
+    let mut screen = Screen::new(120, 24);
+    screen.driver.press("ctrl-`");
+    screen.root_event(|root| Event::Shell {
+        root,
+        event: ShellEvent::Output(b"$ ls\r\n\x1b[31mred\x1b[0m \xed\x95\x9c\r\n$ ".to_vec()),
+    });
+    let red = screen.find("red");
+    let cursor = screen.find("$ ls");
+    let backend = screen.terminal.backend_mut();
+    assert_eq!(backend.buffer()[red].fg, theme::ansi(1));
+    backend.assert_cursor_position(Position::new(cursor.x + 2, cursor.y + 2));
+}
+
+#[test]
+fn the_cursor_follows_what_is_typed() {
+    let mut screen = Screen::new(120, 24);
+    screen.driver.type_text("한글");
+    let start = screen.find("한글");
+    let backend = screen.terminal.backend_mut();
+    backend.assert_cursor_position(Position::new(start.x + 4, start.y));
+}
+
+#[test]
+fn everything_shown_can_be_clicked() {
+    let mut screen = Screen::new(170, 24);
+    screen
+        .driver
+        .directory("", &[("src", true), ("a.rs", false)]);
+    screen.click("beta");
+    assert_eq!(screen.driver.app.root_path.to_str(), Some("/beta"));
+    screen.click("alpha");
+    assert_eq!(screen.driver.app.root_path.to_str(), Some("/alpha"));
+    screen.click("Search");
+    assert_eq!(screen.driver.app.panel, Panel::Search);
+    screen.click("Git");
+    screen.click("History");
+    assert_eq!(
+        screen.driver.app.root.git_tab,
+        crate::state::root::GitTab::Commits
+    );
+    screen.click("chat panel editor");
+    assert!(!screen.draw().contains("Message the agent"));
+}
+
+#[test]
+fn long_histories_scroll_and_say_how_much_is_below() {
+    let mut screen = Screen::new(80, 20);
+    screen.driver.press("ctrl-a z");
+    let text: Vec<String> = (0..100).map(|line| format!("line {line}")).collect();
+    let text = text.join("\n\n");
+    screen.timeline(&[json!({"type": "assistant_message", "messageId": "a", "text": text})]);
+    assert!(screen.draw().contains("line 99"));
+    screen.driver.press("esc ctrl-u");
+    let drawn = screen.draw();
+    assert!(!drawn.contains("line 99"), "{drawn}");
+    assert!(drawn.contains(" more"), "{drawn}");
+}
+
+#[test]
+fn no_window_is_too_small_to_draw() {
+    let scenes: [fn(&mut Screen); 9] = [
+        |screen| screen.timeline(&conversation()),
+        |screen| {
+            screen.driver.press("ctrl-a g i");
+            screen.driver.type_text("long message that wraps");
+        },
+        |screen| {
+            screen.driver.press("ctrl-a g tab");
+            screen.driver.finish(Outcome::History(history()));
+        },
+        |screen| {
+            screen.driver.press("ctrl-a r");
+            screen
+                .driver
+                .finish(Outcome::PullRequest(Ok(pull_request(1))));
+        },
+        search,
+        |screen| drop(screen.driver.press("ctrl-a p")),
+        |screen| drop(screen.driver.press("ctrl-a ?")),
+        |screen| drop(screen.driver.press("ctrl-`")),
+        |screen| {
+            screen.driver.agent(json!({"pendingPermissions": [
+                {"id": "p", "name": "Bash", "input": {"command": "ls"}}
+            ]}));
+        },
+    ];
+    for scene in scenes {
+        let mut screen = Screen::new(170, 24);
+        scene(&mut screen);
+        for (width, height) in [
+            (1, 1),
+            (3, 2),
+            (10, 4),
+            (25, 6),
+            (60, 8),
+            (100, 3),
+            (300, 80),
+        ] {
+            screen.terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            screen.driver.send(Event::Resize { width, height });
+            screen.draw();
+        }
+    }
+}

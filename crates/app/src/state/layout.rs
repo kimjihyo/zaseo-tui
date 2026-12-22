@@ -60,8 +60,10 @@ impl Areas {
     pub fn new(window: Rect, panes: &Panes, widths: Widths) -> Self {
         let [body, status_bar] =
             Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(window);
-        let has_editor_column = panes.is_open(Pane::Editor) || panes.is_open(Pane::Terminal);
-        let has_chat = panes.is_open(Pane::Chat);
+        let shown = shown_panes(window.width, panes, widths);
+        let is_shown = |pane: Pane| shown.contains(&pane);
+        let has_editor_column = is_shown(Pane::Editor) || is_shown(Pane::Terminal);
+        let has_chat = is_shown(Pane::Chat);
         let has_filler = has_editor_column || has_chat;
 
         // Without the chat or the editor to take the rest, a list does.
@@ -73,14 +75,14 @@ impl Areas {
             }
         };
         let mut columns = Vec::new();
-        if panes.is_open(Pane::Workspaces) {
-            let is_last = !panes.is_open(Pane::Panel);
+        if is_shown(Pane::Workspaces) {
+            let is_last = !is_shown(Pane::Panel);
             columns.push((Column::Workspaces, fixed(widths.workspaces, is_last)));
         }
         if has_chat {
             columns.push((Column::Chat, Constraint::Fill(widths.chat_percent.max(1))));
         }
-        if panes.is_open(Pane::Panel) {
+        if is_shown(Pane::Panel) {
             columns.push((Column::Panel, fixed(widths.panel, true)));
         }
         if has_editor_column {
@@ -99,14 +101,16 @@ impl Areas {
                 Column::Workspaces => areas.workspaces = Some(*rect),
                 Column::Chat => areas.chat = Some(*rect),
                 Column::Panel => areas.panel = Some(*rect),
-                Column::Editor => areas.split_editor(*rect, panes),
+                Column::Editor => {
+                    areas.split_editor(*rect, is_shown(Pane::Editor), is_shown(Pane::Terminal));
+                }
             }
         }
         areas
     }
 
-    fn split_editor(&mut self, rect: Rect, panes: &Panes) {
-        match (panes.is_open(Pane::Editor), panes.is_open(Pane::Terminal)) {
+    fn split_editor(&mut self, rect: Rect, has_editor: bool, has_terminal: bool) {
+        match (has_editor, has_terminal) {
             (true, true) => {
                 let [editor, terminal] = Layout::vertical([
                     Constraint::Fill(100 - TERMINAL_PERCENT),
@@ -120,6 +124,38 @@ impl Areas {
             _ => self.terminal = Some(rect),
         }
     }
+}
+
+/// A narrow window shows only the open panes it has room for, and always the
+/// one with the keyboard.
+fn shown_panes(width: u16, panes: &Panes, widths: Widths) -> Vec<Pane> {
+    let needed = |pane: Pane| match pane {
+        Pane::Workspaces => widths.workspaces,
+        Pane::Chat => 30,
+        Pane::Panel => widths.panel,
+        Pane::Editor => 40,
+        Pane::Terminal => 0,
+    };
+    let focused = panes.focus().pane();
+    let first_to_go = if focused == Pane::Panel {
+        [Pane::Workspaces, Pane::Chat, Pane::Panel, Pane::Editor]
+    } else {
+        [Pane::Workspaces, Pane::Panel, Pane::Editor, Pane::Chat]
+    };
+    let is_in_focused_column =
+        |pane: Pane| pane == focused || (pane == Pane::Editor && focused == Pane::Terminal);
+    let mut shown: Vec<Pane> = panes.open_panes().collect();
+    for pane in first_to_go {
+        let total: u16 = shown.iter().map(|pane| needed(*pane)).sum();
+        if total <= width {
+            break;
+        }
+        if !is_in_focused_column(pane) {
+            let goes_too = |other: Pane| pane == Pane::Editor && other == Pane::Terminal;
+            shown.retain(|other| *other != pane && !goes_too(*other));
+        }
+    }
+    shown
 }
 
 #[derive(Clone, Copy)]
@@ -143,6 +179,7 @@ pub fn inside(area: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::panes::Focus;
 
     fn areas(panes: Vec<Pane>) -> Areas {
         Areas::new(
@@ -180,6 +217,24 @@ mod tests {
             let shown: Vec<Rect> = shown.into_iter().flatten().collect();
             assert_eq!(shown, [Rect::new(0, 0, 200, 49)], "{pane:?}");
         }
+    }
+
+    fn shown(width: u16, focus: Focus) -> Vec<Pane> {
+        let mut panes = Panes::new(Pane::ALL.to_vec());
+        panes.focus_on(focus);
+        shown_panes(width, &panes, Widths::default())
+    }
+
+    #[test]
+    fn a_narrow_window_keeps_the_focused_pane_and_what_goes_with_it() {
+        use Pane::{Chat, Editor, Panel, Terminal, Workspaces};
+        assert_eq!(shown(150, Focus::Composer), Pane::ALL);
+        assert_eq!(shown(120, Focus::Composer), [Chat, Panel, Editor, Terminal]);
+        assert_eq!(shown(80, Focus::Composer), [Chat, Editor, Terminal]);
+        assert_eq!(shown(60, Focus::Composer), [Chat]);
+        assert_eq!(shown(80, Focus::Panel), [Panel, Editor, Terminal]);
+        assert_eq!(shown(80, Focus::Workspaces), [Workspaces, Chat]);
+        assert_eq!(shown(50, Focus::Terminal), [Editor, Terminal]);
     }
 
     #[test]

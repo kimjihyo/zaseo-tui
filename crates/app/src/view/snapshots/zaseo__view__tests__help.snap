@@ -1,0 +1,28 @@
+---
+source: crates/app/src/view/tests.rs
+expression: screen.draw()
+---
+┌ alp┌ Shortcuts ─────────────────────────────────────────────────────────────────────────────┐────┐
+│ Fir│   1 Anywhere                                                                           │    │
+│ Loa│   1   ctrl-a h                      Go to the pane on the left                         │    │
+│    │   2   ctrl-a j                      Go to the pane below                               │    │
+│    │   3   ctrl-a k                      Go to the pane above                               │    │
+│    │   4   ctrl-a l                      Go to the pane on the right                        │    │
+│    │   5   ctrl-a z                      Show only this pane, or bring the others back      │    │
+│    │   6   ctrl-a m                      Hide this pane                                     │    │
+│    │   7   ctrl-a >                      Widen this pane                                    │    │
+│    │   8   ctrl-a <                      Narrow this pane                                   │    │
+│    │   9   ctrl-a 1                      Show or hide the workspace list                    │    │
+│    │  10   ctrl-a 2                      Show or hide the chat                              │    │
+│    │  11   ctrl-a 3                      Show or hide the panel                             │    │
+│    │  12   ctrl-a 4                      Show or hide the editor                            │    │
+│    │  13   ctrl-a t, ctrl-`              Show or hide the terminal                          │    │
+│    │  14   ctrl-a e, cmd-E               Project panel                                      │    │
+│    │  15   ctrl-a g, ctrl-G              Git panel                                          │    │
+│    │  16   ctrl-a r                      Pull request panel                                 │    │
+│    │  17   ctrl-a /, cmd-F               Search the project                                 │    │
+│────│  18   ctrl-a p, cmd-p               Find a file by name                                │    │
+│ Mes│  19   ctrl-a c                      Comment on the selected lines                      │    │
+│ Def└────────────────────────────────────────────────────────────────────────────────────────┘    │
+└────────────────────────────────────────┘└────────────────────────────────────────────────────────┘
+ list chat panel editor term │ alpha                                                  ctrl-a ? help

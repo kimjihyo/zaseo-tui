@@ -3,7 +3,7 @@ use serde_json::Value;
 use crate::client::LiveItem;
 use crate::protocol::{TimelinePage, WireItem};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ToolStatus {
     Running,
     Completed,
@@ -11,7 +11,7 @@ pub enum ToolStatus {
     Canceled,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ToolDetail {
     Shell { command: String, output: String },
     Read { path: String },
@@ -23,7 +23,7 @@ pub enum ToolDetail {
     Text { label: String, text: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ToolCall {
     pub call_id: String,
     pub name: String,
@@ -32,14 +32,14 @@ pub struct ToolCall {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Todo {
     pub text: String,
     pub completed: bool,
     pub in_progress: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Item {
     User { text: String, id: Option<String> },
     Assistant { text: String, id: Option<String> },

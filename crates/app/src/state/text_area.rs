@@ -19,6 +19,13 @@ pub struct Wrapped {
     pub cursor_column: usize,
 }
 
+impl Wrapped {
+    /// The first row to show for the cursor to be among this many rows.
+    pub fn first_row(&self, height: u16) -> usize {
+        (self.cursor_row + 1).saturating_sub(usize::from(height.max(1)))
+    }
+}
+
 impl TextArea {
     pub fn with_text(text: impl Into<String>) -> Self {
         let text = text.into();

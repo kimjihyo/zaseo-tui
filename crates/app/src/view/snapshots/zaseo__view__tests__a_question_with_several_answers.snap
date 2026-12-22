@@ -1,0 +1,28 @@
+---
+source: crates/app/src/view/tests.rs
+expression: screen.draw()
+---
+┌ alpha ───────────────────────────────────────────────────────────────────────┐
+│ ? First chat                                                                 │
+│ Loading…                                                                     │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│──────────────────────────────────────────────────────────────────────────────│
+│ Which panes?                                                                 │
+│   ☐ Chat                                                                     │
+│     Talk                                                                     │
+│ ❯ ☐ Editor                                                                   │
+│   ☐ Something else…                                                          │
+│ Default model                                                                │
+└──────────────────────────────────────────────────────────────────────────────┘
+ list chat panel editor term │ alpha                    maximized ctrl-a ? help
