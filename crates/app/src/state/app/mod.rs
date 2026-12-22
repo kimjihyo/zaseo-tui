@@ -22,6 +22,7 @@ use crate::input::motion::MotionParser;
 
 mod chat;
 mod daemon;
+mod drag;
 mod editor;
 mod git;
 mod jobs;
@@ -36,6 +37,7 @@ mod search;
 pub mod tests;
 mod workspace;
 
+use drag::Drag;
 pub use mouse::{Hit, HitTarget};
 
 const NOTICE_LASTS: Duration = Duration::from_secs(6);
@@ -92,6 +94,9 @@ pub struct App {
     is_shimmering: bool,
     /// What the last draw put where, for the mouse.
     pub hits: Vec<Hit>,
+    /// What the mouse is doing while its button is down.
+    drag: Option<Drag>,
+    is_drag_scrolling: bool,
     pressed_keys: Vec<Key>,
     key_generation: u64,
     motion: MotionParser,
@@ -132,6 +137,8 @@ impl App {
             shimmer_step: 0,
             is_shimmering: false,
             hits: Vec::new(),
+            drag: None,
+            is_drag_scrolling: false,
             pressed_keys: Vec::new(),
             key_generation: 0,
             motion: MotionParser::default(),
@@ -195,6 +202,7 @@ impl App {
                 self.is_shimmering = false;
                 self.shimmer_step = self.shimmer_step.wrapping_add(1);
             }
+            Timer::DragScroll => self.scroll_under_drag(),
             Timer::KeySequence(_) | Timer::ClearNotice(_) => {}
         }
     }
@@ -283,6 +291,8 @@ impl App {
     /// Asks for what the last draw found missing.
     pub fn after_draw(&mut self) -> Vec<Effect> {
         self.fill_history();
+        let copied = self.chats.selected_text.take();
+        self.effects.extend(copied.map(Effect::Copy));
         let wanted = self.pictures.end_draw().into_iter();
         self.effects.extend(wanted.map(Effect::LoadPicture));
         std::mem::take(&mut self.effects)

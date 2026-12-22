@@ -133,6 +133,7 @@
 - `p`: Choose the permission mode
 - `e`: Show more of the work: steps, then output
 - `y`: Copy the last reply
+- `cmd-c`: Copy the selection
 - `ctrl-c`: Stop the agent
 
 ## Chat input
@@ -142,6 +143,7 @@
 - `shift-tab`: Next permission mode
 - `tab`: Answer the permission request
 - `esc`: Back to the history
+- `cmd-c`: Copy the selection
 - `ctrl-c`: Stop the agent
 
 ## Permission request

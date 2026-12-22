@@ -55,11 +55,21 @@ impl App {
     }
 
     pub(super) fn use_mouse(&mut self, mouse: Mouse) {
+        if self.continue_drag(mouse) {
+            return;
+        }
+        let is_press = mouse.kind == MouseKind::Press;
+        if is_press {
+            self.chats.selection = None;
+        }
         let Some(hit) = self.hit_at(mouse) else {
             return;
         };
+        if is_press && self.begin_drag(&hit, mouse) {
+            return;
+        }
         if let HitTarget::Focus(Focus::Editor) = hit.target {
-            if mouse.kind == MouseKind::Press {
+            if is_press {
                 self.panes.focus_on(Focus::Editor);
             }
             self.forward_to_editor(mouse, hit.area);
@@ -93,7 +103,7 @@ impl App {
         );
     }
 
-    fn click(&mut self, target: HitTarget) {
+    pub(super) fn click(&mut self, target: HitTarget) {
         match target {
             HitTarget::Focus(focus) => self.panes.focus_on(focus),
             HitTarget::WorkspaceRow(index) => {

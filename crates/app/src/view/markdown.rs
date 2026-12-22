@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr as _;
 
-use super::text::{cut, printable, span, wrap};
+use super::text::{TextLine, cut, printable, span, wrap_text};
 use super::theme;
 
 const PICTURE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -17,7 +17,7 @@ pub(super) const PICTURE_LABEL_SPANS: usize = 2;
 /// Lines, some of which are the place of a picture.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Rendered {
-    pub lines: Vec<Line<'static>>,
+    pub lines: Vec<TextLine>,
     pub pictures: Vec<PictureLine>,
 }
 
@@ -29,8 +29,8 @@ pub(super) struct PictureLine {
     pub path: PathBuf,
 }
 
-impl From<Vec<Line<'static>>> for Rendered {
-    fn from(lines: Vec<Line<'static>>) -> Self {
+impl From<Vec<TextLine>> for Rendered {
+    fn from(lines: Vec<TextLine>) -> Self {
         Self {
             lines,
             pictures: Vec::new(),
@@ -51,7 +51,7 @@ pub(super) fn render(source: &str, width: usize) -> Rendered {
 
 struct Renderer {
     width: usize,
-    lines: Vec<Line<'static>>,
+    lines: Vec<TextLine>,
     /// The paragraph being read.
     inline: Vec<Span<'static>>,
     styles: Vec<Style>,
@@ -70,6 +70,7 @@ struct Renderer {
 struct Prefix {
     first: Option<Span<'static>>,
     rest: Span<'static>,
+    is_quote: bool,
 }
 
 #[derive(Default)]
@@ -105,7 +106,7 @@ impl Renderer {
 
     fn finish(mut self) -> Rendered {
         self.flush();
-        while self.lines.last().is_some_and(|line| line.width() == 0) {
+        while self.lines.last().is_some_and(|text| text.line.width() == 0) {
             self.lines.pop();
         }
         Rendered {
@@ -127,8 +128,8 @@ impl Renderer {
             Event::HardBreak => self.flush(),
             Event::Rule => {
                 self.flush();
-                self.lines
-                    .push(Line::from(span("─".repeat(self.width), theme::BORDER)));
+                let rule = Line::from(span("─".repeat(self.width), theme::BORDER));
+                self.lines.push(rule.into());
                 self.leave_gap();
             }
             Event::TaskListMarker(is_done) => {
@@ -171,6 +172,7 @@ impl Renderer {
                 self.prefixes.push(Prefix {
                     first: None,
                     rest: span("▎ ", theme::DISABLED),
+                    is_quote: true,
                 });
             }
             Tag::CodeBlock(kind) => {
@@ -199,6 +201,7 @@ impl Renderer {
                 self.prefixes.push(Prefix {
                     rest: Span::raw(" ".repeat(marker.width())),
                     first: Some(span(marker, theme::ACCENT)),
+                    is_quote: false,
                 });
             }
             Tag::Emphasis => self.push_style(|style| style.add_modifier(Modifier::ITALIC)),
@@ -321,10 +324,15 @@ impl Renderer {
             let text = printable(line);
             let available = self.available().saturating_sub(2).max(1);
             let rows = wrap_code(&text, available);
-            for row in rows {
+            for (index, row) in rows.into_iter().enumerate() {
                 let padding = available.saturating_sub(row.width());
                 let content = format!(" {row}{} ", " ".repeat(padding));
-                self.push_line(vec![Span::styled(content, style)]);
+                self.push(TextLine {
+                    line: Line::from(Span::styled(content, style)),
+                    margin: 1,
+                    padding: padding + 1,
+                    joint: (index > 0).then_some(""),
+                });
             }
         }
         self.leave_gap();
@@ -387,26 +395,37 @@ impl Renderer {
             return;
         }
         let inline = std::mem::take(&mut self.inline);
-        for line in wrap(&inline, self.available()) {
-            self.push_line(line.spans);
+        for text in wrap_text(&inline, self.available()) {
+            self.push(text);
         }
     }
 
     fn push_line(&mut self, spans: Vec<Span<'static>>) {
+        self.push(Line::from(spans).into());
+    }
+
+    fn push(&mut self, mut text: TextLine) {
+        // A copied list keeps its markers, and code its shape.
+        let is_decoration =
+            |prefix: &&Prefix| prefix.is_quote || text.joint.is_some() || text.margin > 0;
+        let prefixes = self.prefixes.iter().take_while(is_decoration);
+        let margin: usize = prefixes.map(|prefix| prefix.rest.width()).sum();
+        text.margin += margin;
         let mut line: Vec<Span<'static>> = self
             .prefixes
             .iter_mut()
             .map(|prefix| prefix.first.take().unwrap_or_else(|| prefix.rest.clone()))
             .collect();
-        line.extend(spans);
-        self.lines.push(Line::from(line));
+        line.append(&mut text.line.spans);
+        text.line = Line::from(line);
+        self.lines.push(text);
     }
 
     /// One blank line between blocks, but none inside a list.
     fn leave_gap(&mut self) {
-        let is_last_blank = self.lines.last().is_none_or(|line| line.width() == 0);
+        let is_last_blank = self.lines.last().is_none_or(|text| text.line.width() == 0);
         if !is_last_blank && self.lists.is_empty() {
-            self.lines.push(Line::default());
+            self.lines.push(TextLine::default());
         }
     }
 }
@@ -453,7 +472,7 @@ mod tests {
         let lines: Vec<String> = render(source, width)
             .lines
             .iter()
-            .map(|line| line.to_string().trim_end().to_string())
+            .map(|text| text.line.to_string().trim_end().to_string())
             .collect();
         lines.join("\n")
     }
@@ -481,7 +500,7 @@ mod tests {
             "rust\n fn main() {\n     x\n }"
         );
         let lines = render("```\n한글한글한글한글\n```", 10);
-        assert!(lines.lines.iter().all(|line| line.width() <= 10));
+        assert!(lines.lines.iter().all(|text| text.line.width() <= 10));
     }
 
     #[test]

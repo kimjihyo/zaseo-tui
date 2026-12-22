@@ -22,6 +22,7 @@ impl App {
             Action::FocusHistory => self.panes.focus_on(Focus::History),
             Action::NextChat => self.show_neighbor_chat(true),
             Action::PreviousChat => self.show_neighbor_chat(false),
+            Action::CopySelection => self.copy_selected(),
             Action::NewChat => self.show_new_chat(),
             Action::ArchiveChat => self.ask_to_archive_chat(),
             Action::PickModel => self.pick_model(),

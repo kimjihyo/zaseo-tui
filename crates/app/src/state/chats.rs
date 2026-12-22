@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
+use ratatui::layout::Rect;
 use zaseo_paseo::{Agent, Model, NewAgent, Page, SelectOption, Timeline};
 
 use super::permission::PermissionForm;
 use super::scroll::Scroll;
+use super::selection::{Selection, ShownText};
 use super::text_area::TextArea;
 use super::transcript::Detail;
 
@@ -45,6 +47,13 @@ struct Starting {
     message: String,
 }
 
+/// Where the last draw put the text of the input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownInput {
+    pub area: Rect,
+    pub first_row: usize,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Chats {
     agents: Vec<Agent>,
@@ -62,6 +71,12 @@ pub struct Chats {
     /// a message is half written.
     pub is_request_picked: bool,
     pub settings: ChatSettings,
+    pub selection: Option<Selection>,
+    /// Taken from the last draw, which knows the text.
+    pub selected_text: Option<String>,
+    pub shown_text: ShownText,
+    /// `None` while the input doesn't show.
+    pub shown_input: Option<ShownInput>,
     detail: Detail,
     /// Folds and steps opened, or closed while `detail` opens them, one by
     /// one.

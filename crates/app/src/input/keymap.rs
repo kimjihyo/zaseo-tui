@@ -213,6 +213,7 @@ pub const BINDINGS: &[Binding] = &[
     bind(Context::History, "p", PickMode, "Choose the permission mode"),
     bind(Context::History, "e", CycleDetail, "Show more of the work: steps, then output"),
     bind(Context::History, "y", CopyReply, "Copy the last reply"),
+    bind(Context::History, "cmd-c", CopySelection, "Copy the selection"),
     bind(Context::History, "ctrl-c", Interrupt, "Stop the agent"),
 
     bind(Context::Composer, "enter, cmd-enter", SendMessage, "Send"),
@@ -220,6 +221,7 @@ pub const BINDINGS: &[Binding] = &[
     bind(Context::Composer, "shift-tab", CycleMode, "Next permission mode"),
     bind(Context::Composer, "tab", AnswerRequest, "Answer the permission request"),
     bind(Context::Composer, "esc", FocusHistory, "Back to the history"),
+    bind(Context::Composer, "cmd-c", CopySelection, "Copy the selection"),
     bind(Context::Composer, "ctrl-c", Interrupt, "Stop the agent"),
 
     bind(Context::Permission, "enter", ConfirmChoice, "Answer"),

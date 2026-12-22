@@ -114,14 +114,95 @@ pub(super) fn cut(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>>
     kept
 }
 
-/// Wraps styled text at words, breaking those longer than a line.
+/// A line of a chat, and what to make of it when it is copied.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct TextLine {
+    pub line: Line<'static>,
+    /// Columns at the start that only decorate it.
+    pub margin: usize,
+    /// Columns at the end that only fill it up.
+    pub padding: usize,
+    /// What was between it and the line before, if they are apart only for
+    /// lack of room.
+    pub joint: Option<&'static str>,
+}
+
+impl From<Line<'static>> for TextLine {
+    fn from(line: Line<'static>) -> Self {
+        Self {
+            line,
+            ..Self::default()
+        }
+    }
+}
+
+impl TextLine {
+    /// Those of the columns that hold its text.
+    pub(super) fn within(&self, columns: &Range<usize>) -> Range<usize> {
+        let end = self.line.width().saturating_sub(self.padding);
+        columns.start.max(self.margin)..columns.end.min(end)
+    }
+}
+
+/// Splits a line into what is before, inside and after some columns. A wide
+/// character that is partly inside counts as inside.
+fn split(line: &Line<'static>, columns: &Range<usize>) -> [Vec<Span<'static>>; 3] {
+    let (mut before, mut inside, mut after) = (Vec::new(), Vec::new(), Vec::new());
+    let mut column = 0;
+    for span in &line.spans {
+        for grapheme in span.content.graphemes(true) {
+            let end = column + grapheme.width();
+            let part: &mut Vec<Span<'static>> = if end <= columns.start {
+                &mut before
+            } else if column < columns.end {
+                &mut inside
+            } else {
+                &mut after
+            };
+            match part.last_mut() {
+                Some(last) if last.style == span.style => last.content.to_mut().push_str(grapheme),
+                _ => part.push(Span::styled(grapheme.to_string(), span.style)),
+            }
+            column = end;
+        }
+    }
+    [before, inside, after]
+}
+
+/// Marks some columns of a line as selected.
+pub(super) fn mark(line: &Line<'static>, columns: &Range<usize>) -> Line<'static> {
+    let [mut spans, inside, after] = split(line, columns);
+    let marked = inside.into_iter().map(|mut span| {
+        span.style = span.style.bg(theme::TEXT_SELECTION);
+        span
+    });
+    spans.extend(marked);
+    spans.extend(after);
+    Line::from(spans)
+}
+
+/// The text in some columns of a line.
+pub(super) fn text_in(line: &Line<'static>, columns: &Range<usize>) -> String {
+    let [_, inside, _] = split(line, columns);
+    Line::from(inside).to_string()
+}
+
 pub(super) fn wrap(spans: &[Span<'static>], width: usize) -> Vec<Line<'static>> {
+    let lines = wrap_text(spans, width).into_iter();
+    lines.map(|text| text.line).collect()
+}
+
+/// Wraps styled text at words, breaking those longer than a line.
+pub(super) fn wrap_text(spans: &[Span<'static>], width: usize) -> Vec<TextLine> {
     let width = width.max(1);
+    let mut joints = vec![None];
+    let mut joint = "";
     let mut lines = vec![Vec::<Span<'static>>::new()];
     let mut column = 0;
-    let mut push = |text: &str, style: Style, starts_line: bool| {
+    let mut push = |text: &str, style: Style, starts_line: bool, joint: &'static str| {
         if starts_line {
             lines.push(Vec::new());
+            joints.push(Some(joint));
         }
         let Some(line) = lines.last_mut() else { return };
         match line.last_mut() {
@@ -134,9 +215,11 @@ pub(super) fn wrap(spans: &[Span<'static>], width: usize) -> Vec<Line<'static>> 
         let is_space = word.iter().all(|(text, _)| text.trim().is_empty());
         if column > 0 && column + word_width > width {
             if is_space {
+                joint = " ";
                 continue;
             }
-            push("", Style::new(), true);
+            push("", Style::new(), true, joint);
+            joint = "";
             column = 0;
         }
         if column == 0 && is_space && word_width > width {
@@ -146,16 +229,21 @@ pub(super) fn wrap(spans: &[Span<'static>], width: usize) -> Vec<Line<'static>> 
             for grapheme in text.graphemes(true) {
                 let grapheme_width = grapheme.width();
                 let is_full = column + grapheme_width > width;
-                push(grapheme, style, is_full);
+                push(grapheme, style, is_full, "");
                 column = if is_full { 0 } else { column } + grapheme_width;
             }
         }
     }
     lines
         .into_iter()
-        .map(|line| {
+        .zip(joints)
+        .map(|(line, joint)| {
             let spans = line.into_iter().filter(|span| !span.content.is_empty());
-            Line::from(spans.collect::<Vec<_>>())
+            TextLine {
+                line: Line::from(spans.collect::<Vec<_>>()),
+                joint,
+                ..TextLine::default()
+            }
         })
         .collect()
 }
@@ -198,6 +286,35 @@ mod tests {
         assert_eq!(wrapped("abcdefghij", 4), ["abcd", "efgh", "ij"]);
         assert_eq!(wrapped("src/a.rs:3 ok", 11), ["src/a.rs:3 ", "ok"]);
         assert_eq!(wrapped("", 4), [""]);
+    }
+
+    #[test]
+    fn wrapped_text_can_be_put_together_again() {
+        for text in ["one two three", "abcdefghij kl", "한글 입니다 abc", "a b"] {
+            for width in 1..12 {
+                let lines = wrap_text(&[Span::raw(text.to_string())], width);
+                let whole: String = lines
+                    .iter()
+                    .flat_map(|it| [it.joint.unwrap_or("").to_string(), it.line.to_string()])
+                    .collect();
+                assert_eq!(whole, text, "{width}");
+            }
+        }
+    }
+
+    #[test]
+    fn columns_are_marked_and_read_with_the_wide_text_they_touch() {
+        let line = Line::from(vec![span("a한", theme::TEXT), span("글b", theme::MUTED)]);
+        assert_eq!(text_in(&line, &(2..4)), "한글");
+        assert_eq!(text_in(&line, &(0..usize::MAX)), "a한글b");
+        let marked = mark(&line, &(2..4));
+        assert_eq!(marked.to_string(), line.to_string());
+        let selected: Vec<bool> = marked
+            .spans
+            .iter()
+            .map(|span| span.style.bg == Some(theme::TEXT_SELECTION))
+            .collect();
+        assert_eq!(selected, [false, true, true, false]);
     }
 
     #[test]

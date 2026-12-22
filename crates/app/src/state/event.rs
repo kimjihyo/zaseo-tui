@@ -88,4 +88,6 @@ pub enum Timer {
     Search(u64),
     ClearNotice(u64),
     Shimmer,
+    /// The mouse is held outside the text it selects.
+    DragScroll,
 }

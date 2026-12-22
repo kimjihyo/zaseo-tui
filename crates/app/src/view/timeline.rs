@@ -3,7 +3,7 @@ use ratatui::text::{Line, Span};
 use zaseo_paseo::{Item, Todo, ToolCall, ToolDetail, ToolStatus};
 
 use super::markdown::{self, Rendered};
-use super::text::{cut, printable, span, truncate, wrap};
+use super::text::{TextLine, cut, printable, span, truncate, wrap_text};
 use super::theme;
 use crate::state::transcript::{Entry, Fold, Row, Work};
 
@@ -17,10 +17,10 @@ pub(super) fn render(item: &Item, width: usize, is_open: bool) -> Rendered {
         Item::Assistant { text, .. } => return markdown::render(text, width),
         Item::Reasoning { text } => render_reasoning(text, width, is_open),
         Item::Tool(call) => render_tool(call, width, is_open),
-        Item::Todos(todos) => todos.iter().map(render_todo).collect(),
-        Item::Error { message } => wrap(&[span(printable(message), theme::ERROR)], width),
-        Item::Notice { message } => wrap(&[span(printable(message), theme::MUTED)], width),
-        Item::Compacted => vec![Line::from(span("Conversation compacted", theme::MUTED))],
+        Item::Todos(todos) => todos.iter().map(|todo| render_todo(todo).into()).collect(),
+        Item::Error { message } => wrap_text(&[span(printable(message), theme::ERROR)], width),
+        Item::Notice { message } => wrap_text(&[span(printable(message), theme::MUTED)], width),
+        Item::Compacted => vec![Line::from(span("Conversation compacted", theme::MUTED)).into()],
     };
     lines.into()
 }
@@ -83,37 +83,40 @@ pub(super) fn is_joined(above: &Entry, below: &Entry) -> bool {
     starts_turn || (is_step(above) && is_step(below))
 }
 
-fn render_user(text: &str, width: usize) -> Vec<Line<'static>> {
+fn render_user(text: &str, width: usize) -> Vec<TextLine> {
     let style = Style::new().fg(theme::TEXT).bg(theme::RAISED);
     let inner = width.saturating_sub(3).max(1);
     text.trim()
         .split('\n')
-        .flat_map(|line| wrap(&[Span::styled(printable(line), style)], inner))
-        .map(|line| {
-            let padding = " ".repeat(inner.saturating_sub(line.width()) + 1);
+        .flat_map(|line| wrap_text(&[Span::styled(printable(line), style)], inner))
+        .map(|text| {
+            let padding = inner.saturating_sub(text.line.width()) + 1;
             let mut spans = vec![Span::styled("▌ ", style.fg(theme::ACCENT))];
-            spans.extend(line.spans);
-            spans.push(Span::styled(padding, style));
-            Line::from(spans)
+            spans.extend(text.line.spans);
+            spans.push(Span::styled(" ".repeat(padding), style));
+            TextLine {
+                line: Line::from(spans),
+                margin: 2,
+                padding,
+                joint: text.joint,
+            }
         })
         .collect()
 }
 
-fn render_reasoning(text: &str, width: usize, is_open: bool) -> Vec<Line<'static>> {
+fn render_reasoning(text: &str, width: usize, is_open: bool) -> Vec<TextLine> {
     let style = Style::new().fg(theme::MUTED).add_modifier(Modifier::ITALIC);
     if is_open {
         let lines = text.trim().split('\n');
         return lines
-            .flat_map(|line| wrap(&[Span::styled(printable(line), style)], width))
+            .flat_map(|line| wrap_text(&[Span::styled(printable(line), style)], width))
             .collect();
     }
     let first = text.trim().lines().next().unwrap_or_default();
     let summary = first.trim_matches(['*', '#', ' ']);
     let text = truncate(&printable(summary), width.saturating_sub(2));
-    vec![Line::from(vec![
-        span("✻ ", theme::DISABLED),
-        Span::styled(text, style),
-    ])]
+    let summary = vec![span("✻ ", theme::DISABLED), Span::styled(text, style)];
+    vec![Line::from(summary).into()]
 }
 
 fn render_todo(todo: &Todo) -> Line<'static> {
@@ -143,7 +146,7 @@ fn describe(detail: &ToolDetail, name: &str) -> (String, String) {
     (label.to_string(), printable(subject))
 }
 
-fn render_tool(call: &ToolCall, width: usize, is_open: bool) -> Vec<Line<'static>> {
+fn render_tool(call: &ToolCall, width: usize, is_open: bool) -> Vec<TextLine> {
     if let ToolDetail::Plan { text } = &call.detail {
         return markdown::render(text, width).lines;
     }
@@ -155,11 +158,12 @@ fn render_tool(call: &ToolCall, width: usize, is_open: bool) -> Vec<Line<'static
     };
     let (label, subject) = describe(&call.detail, &call.name);
     let available = width.saturating_sub(label.chars().count() + 3);
-    let mut lines = vec![Line::from(vec![
+    let title = vec![
         span(format!("{mark} "), color),
         span(format!("{label} "), theme::TEXT),
         span(truncate(&subject, available), theme::MUTED),
-    ])];
+    ];
+    let mut lines = vec![Line::from(title).into()];
     if let Some(error) = call.error.as_deref().filter(|_| is_open) {
         lines.extend(detail_lines(error, width, theme::ERROR));
     }
@@ -169,7 +173,7 @@ fn render_tool(call: &ToolCall, width: usize, is_open: bool) -> Vec<Line<'static
     lines
 }
 
-fn render_detail(detail: &ToolDetail, width: usize) -> Vec<Line<'static>> {
+fn render_detail(detail: &ToolDetail, width: usize) -> Vec<TextLine> {
     match detail {
         ToolDetail::Shell { command, output } => {
             let has_more_command = command.lines().count() > 1;
@@ -194,31 +198,33 @@ fn render_detail(detail: &ToolDetail, width: usize) -> Vec<Line<'static>> {
     }
 }
 
-fn detail_lines(text: &str, width: usize, color: ratatui::style::Color) -> Vec<Line<'static>> {
+fn detail_lines(text: &str, width: usize, color: ratatui::style::Color) -> Vec<TextLine> {
     let text = text.trim_end();
     if text.is_empty() {
         return Vec::new();
     }
     let total = text.lines().count();
-    let mut lines: Vec<Line> = text
+    let bar = span("  │ ", theme::BORDER);
+    let mut lines: Vec<TextLine> = text
         .lines()
         .take(MAX_DETAIL_LINES)
         .map(|line| {
             let line = truncate(&printable(line), width.saturating_sub(4));
-            Line::from(vec![span("  │ ", theme::BORDER), span(line, color)])
+            TextLine {
+                margin: bar.width(),
+                ..Line::from(vec![bar.clone(), span(line, color)]).into()
+            }
         })
         .collect();
     if total > MAX_DETAIL_LINES {
         let hidden = total - MAX_DETAIL_LINES;
-        lines.push(Line::from(span(
-            format!("  │ … {hidden} more lines"),
-            theme::DISABLED,
-        )));
+        let more = span(format!("  │ … {hidden} more lines"), theme::DISABLED);
+        lines.push(Line::from(more).into());
     }
     lines
 }
 
-fn render_diff(diff: &str, width: usize) -> Vec<Line<'static>> {
+fn render_diff(diff: &str, width: usize) -> Vec<TextLine> {
     let is_header = |line: &str| {
         ["---", "+++", "diff ", "index ", "Index:", "===", "\\"]
             .iter()
@@ -227,13 +233,13 @@ fn render_diff(diff: &str, width: usize) -> Vec<Line<'static>> {
     let shown: Vec<&str> = diff.lines().filter(|line| !is_header(line)).collect();
     let text = shown.join("\n");
     let mut lines = detail_lines(&text, width, theme::MUTED);
-    for (line, source) in lines.iter_mut().zip(&shown) {
+    for (text, source) in lines.iter_mut().zip(&shown) {
         let (foreground, background) = match source.chars().next() {
             Some('+') => (theme::TEXT, theme::DIFF_ADDED),
             Some('-') => (theme::TEXT, theme::DIFF_REMOVED),
             _ => continue,
         };
-        if let Some(content) = line.spans.get_mut(1) {
+        if let Some(content) = text.line.spans.get_mut(1) {
             content.style = Style::new().fg(foreground).bg(background);
         }
     }
@@ -248,7 +254,7 @@ mod tests {
         render(item, 30, is_open)
             .lines
             .iter()
-            .map(|line| line.to_string().trim_end().to_string())
+            .map(|text| text.line.to_string().trim_end().to_string())
             .collect()
     }
 
@@ -339,7 +345,7 @@ mod tests {
         for item in items {
             for is_open in [false, true] {
                 let lines = render(&item, 20, is_open).lines;
-                assert!(lines.iter().all(|line| line.width() <= 20), "{item:?}");
+                assert!(lines.iter().all(|text| text.line.width() <= 20), "{item:?}");
             }
         }
     }

@@ -16,7 +16,7 @@ use zaseo_shell::Event as ShellEvent;
 
 use super::*;
 use crate::state::app::tests::{Driver, file_diff, pull_request};
-use crate::state::event::{Event, LoadedPicture, Mouse, MouseKind};
+use crate::state::event::{Event, LoadedPicture, Mouse, MouseKind, Timer};
 use crate::state::job::{Effect, Job, Outcome};
 use crate::state::pictures::{Grid, PixelSize, Placement};
 
@@ -76,12 +76,46 @@ impl Screen {
     }
 
     fn click(&mut self, text: &str) {
-        let Position { x, y } = self.find(text);
+        let at = self.find(text);
+        self.mouse(MouseKind::Press, at);
+        self.mouse(MouseKind::Release, at);
+    }
+
+    fn mouse(&mut self, kind: MouseKind, at: Position) {
         self.driver.send(Event::Mouse(Mouse {
-            kind: MouseKind::Press,
-            column: x,
-            row: y,
+            kind,
+            column: at.x,
+            row: at.y,
         }));
+    }
+
+    /// Drags from the start of one text to the last cell of another and
+    /// returns what that copied.
+    fn drag(&mut self, from: &str, to: &str) -> Option<String> {
+        let start = self.find(from);
+        let mut end = self.find(to);
+        end.x += u16::try_from(Span::raw(to).width()).unwrap() - 1;
+        self.mouse(MouseKind::Press, start);
+        self.draw();
+        self.mouse(MouseKind::Drag, end);
+        self.draw();
+        self.mouse(MouseKind::Release, end);
+        self.copied()
+    }
+
+    /// What the next draw copies.
+    fn copied(&mut self) -> Option<String> {
+        self.draw();
+        let effects = self.driver.app.after_draw();
+        effects.into_iter().find_map(|effect| match effect {
+            Effect::Copy(text) => Some(text),
+            _ => None,
+        })
+    }
+
+    fn is_marked(&mut self, text: &str) -> bool {
+        let at = self.find(text);
+        self.terminal.backend().buffer()[at].bg == theme::TEXT_SELECTION
     }
 
     fn timeline(&mut self, items: &[Value]) {
@@ -368,6 +402,118 @@ fn a_working_agent_shimmers_in_the_chat_and_the_workspace_list() {
         }
         assert!(colors.len() > 3, "{text}: {colors:?}");
     }
+}
+
+#[test]
+fn dragging_over_a_chat_copies_the_text_as_it_was_written() {
+    let mut screen = Screen::new(170, 30);
+    let user = json!({"type": "user_message", "text": "Please look at the 한글 text that is long", "messageId": "u"});
+    let reply = "First **paragraph** goes over the edge of the pane.\n\n- one\n- two\n\n```\nlet a = 1;\n    b();\n```\n\nThe end.";
+    screen.timeline(&[user, says("a", reply)]);
+
+    let whole = screen.drag("Please", "The end.");
+    let expected = "Please look at the 한글 text that is long\n\nFirst paragraph goes over the edge of the pane.\n\n• one\n• two\n\nlet a = 1;\n    b();\n\nThe end.";
+    assert_eq!(whole.as_deref(), Some(expected));
+    assert!(screen.is_marked("one"));
+    assert!(!screen.is_marked("▌"), "only the text itself");
+
+    assert_eq!(
+        screen
+            .drag("one", "Please")
+            .as_deref()
+            .map(|text| text.lines().count()),
+        Some(5)
+    );
+    assert_eq!(
+        screen.drag("paragraph", "goes").as_deref(),
+        Some("paragraph goes")
+    );
+    assert!(!screen.is_marked("First"));
+    screen.driver.press("ctrl-a h ctrl-cmd-i");
+    screen.driver.press("cmd-c");
+    assert_eq!(screen.copied().as_deref(), Some("paragraph goes"));
+    assert_eq!(screen.copied(), None, "once");
+
+    screen.click("First");
+    assert!(!screen.is_marked("paragraph"));
+    assert_eq!(screen.copied(), None);
+}
+
+#[test]
+fn a_fold_opens_on_a_click_but_not_on_a_drag() {
+    let mut screen = Screen::new(60, 34);
+    screen.driver.press("ctrl-a z");
+    screen.timeline(&long_work());
+    screen.driver.agent(json!({"status": "idle"}));
+    let folded = screen.draw();
+    let fold = folded.lines().find_map(|row| row.split_once("▸ "));
+    let fold = fold.unwrap().1.trim_end_matches(['│', ' ']).to_string();
+    assert_eq!(screen.drag(&fold, &fold).as_deref(), Some(fold.as_str()));
+    assert!(screen.draw().contains(&format!("▸ {fold}")));
+    screen.click(&fold);
+    assert!(screen.draw().contains(&format!("▾ {fold}")));
+}
+
+#[test]
+fn holding_the_mouse_above_the_text_scrolls_and_selects_on() {
+    let mut screen = Screen::new(60, 20);
+    screen.driver.press("ctrl-a z");
+    let text: Vec<String> = (1..=60).map(|line| format!("Line {line}.")).collect();
+    screen.timeline(&[says("a", &text.join("\n\n"))]);
+    let start = screen.find("Line 60.");
+    screen.mouse(MouseKind::Press, start);
+    screen.driver.effects.clear();
+    screen.mouse(MouseKind::Drag, Position::new(start.x, 0));
+    let is_timer = |effect: &Effect| {
+        matches!(
+            effect,
+            Effect::After {
+                timer: Timer::DragScroll,
+                ..
+            }
+        )
+    };
+    for _ in 0..30 {
+        assert_eq!(
+            screen
+                .driver
+                .effects
+                .iter()
+                .filter(|it| is_timer(it))
+                .count(),
+            1
+        );
+        screen.driver.effects.clear();
+        screen.draw();
+        screen.driver.send(Event::Timer(Timer::DragScroll));
+    }
+    screen.draw();
+    screen.mouse(MouseKind::Release, Position::new(start.x, 0));
+    let copied = screen.copied().unwrap();
+    assert!(copied.lines().count() > 35, "{copied}");
+    assert!(copied.ends_with("Line 59.\n\nL"), "{copied}");
+    screen.driver.effects.clear();
+    screen.driver.send(Event::Timer(Timer::DragScroll));
+    assert!(!screen.driver.effects.iter().any(is_timer), "it is over");
+}
+
+#[test]
+fn the_mouse_selects_in_the_chat_input() {
+    let mut screen = Screen::new(170, 24);
+    screen.driver.press("ctrl-cmd-i");
+    screen.driver.type_text("some words here");
+    assert_eq!(
+        screen.drag("words", "words"),
+        None,
+        "typing goes on over it"
+    );
+    assert!(screen.is_marked("word"));
+    assert!(!screen.is_marked("some"));
+    let copied = screen.driver.press("cmd-c");
+    assert!(copied.contains(&Effect::Copy("word".into())), "{copied:?}");
+    screen.click("some");
+    screen.driver.type_text("X");
+    screen.find("Xsome words here");
 }
 
 #[test]

@@ -6,6 +6,7 @@ mod support;
 
 use serde_json::json;
 use support::Zaseo;
+use zaseo_paseo::testing::workspace;
 
 const PREFIX: &str = "\x01";
 
@@ -41,6 +42,50 @@ async fn a_message_reaches_the_daemon_and_its_reply_the_screen() {
         }}),
     );
     zaseo.see("live reply").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mouse_selects_text_of_the_chat() {
+    let mut zaseo = Zaseo::start().await;
+    let request = zaseo
+        .daemon
+        .next_request("fetch_agent_timeline_request")
+        .await;
+    let entry =
+        json!({"item": {"type": "assistant_message", "text": "some quoted words"}, "seqEnd": 1});
+    zaseo.daemon.respond(
+        &request,
+        "fetch_agent_timeline_response",
+        json!({"agentId": "demo-chat", "direction": "tail", "epoch": "e", "entries": [entry]}),
+    );
+    zaseo.see("quoted").await;
+    zaseo.drag_over("quoted");
+    zaseo.see_marked("quoted").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_workspace_shows_once_the_daemon_made_it() {
+    let mut zaseo = Zaseo::start().await;
+    zaseo.see("demo-chat").await;
+    zaseo.type_text(&format!("{PREFIX}N"));
+    zaseo.see("New workspace in").await;
+    zaseo.type_text("\r");
+    zaseo.see("On a new branch").await;
+    zaseo.type_text("\rfix-it\r");
+    let request = zaseo.daemon.next_request("workspace.create.request").await;
+    assert_eq!(request["source"]["branchName"], "fix-it");
+    let directory = zaseo.home.path().join("fix-it");
+    std::fs::create_dir(&directory).unwrap();
+    let made = workspace("fix-space", directory.to_str().unwrap());
+    zaseo.daemon.respond(
+        &request,
+        "workspace.create.response",
+        json!({"workspace": made, "setupTerminalId": null, "error": null}),
+    );
+    zaseo.see("Write a message to start a chat.").await;
+    zaseo.type_text("hello\r");
+    let request = zaseo.daemon.next_request("create_agent_request").await;
+    assert_eq!(request["workspaceId"], "fix-space");
 }
 
 #[tokio::test(flavor = "multi_thread")]

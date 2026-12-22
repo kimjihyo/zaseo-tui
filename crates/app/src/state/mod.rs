@@ -22,6 +22,7 @@ pub mod root;
 pub mod saved;
 pub mod scroll;
 pub mod search;
+pub mod selection;
 pub mod text_area;
 pub mod transcript;
 pub mod workspaces;

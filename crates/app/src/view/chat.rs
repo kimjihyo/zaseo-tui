@@ -13,15 +13,18 @@ use zaseo_paseo::{AgentStatus, Item, PermissionDetail};
 
 use super::markdown::{self, PictureLine, Rendered};
 use super::shimmer::shimmer;
-use super::text::{count, cut, input_rows, printable, span, spread, truncate, wrap};
+use super::text::{
+    TextLine, count, cut, input_rows, mark, printable, span, spread, text_in, truncate, wrap,
+};
 use super::{draw_button, draw_pane, picture, theme, timeline};
 use crate::state::action::Action;
 use crate::state::app::{App, Hit, HitTarget};
-use crate::state::chats::ChatId;
+use crate::state::chats::{ChatId, ShownInput};
 use crate::state::panes::Focus;
 use crate::state::permission::PermissionForm;
 use crate::state::pictures::Grid;
 use crate::state::scroll::Line as ChatLine;
+use crate::state::selection::{SelectedRange, ShownText};
 use crate::state::transcript::{Entry, Place, Row, arrange};
 
 const MAX_INPUT_ROWS: usize = 10;
@@ -97,6 +100,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut His
         Constraint::Length(1),
     ])
     .areas(area);
+    app.chats.shown_input = None;
     draw_tabs(app, frame, tabs_area, &chat);
     draw_history(app, frame, history_area, &chat, cache);
     if is_working {
@@ -198,9 +202,51 @@ fn draw_history(
     scroll.remember(line_at(&blocks, scroll.top()));
     let (top, below) = (scroll.top(), scroll.lines_below());
 
+    let (places, shown) = visible_lines(app, area, &blocks, top);
+    let is_empty = shown.is_empty();
+    let text_area = Rect {
+        x: area.x + 1,
+        width: area.width.saturating_sub(2),
+        ..area
+    };
+    app.chats.shown_text = ShownText {
+        area: text_area,
+        lines: places,
+    };
+    if is_empty {
+        let hint = match chat {
+            ChatId::Agent(id) if app.chats.timeline(id).is_some() => "",
+            ChatId::Agent(_) => "Loading…",
+            ChatId::New { .. } => "Write a message to start a chat.",
+        };
+        super::list::draw_message(frame, area, hint);
+        return;
+    }
+    let selected = follow_selection(app, chat, &blocks);
+    let shown: Vec<Line> = (top..)
+        .zip(shown)
+        .map(|(number, text)| match selected {
+            Some(selected) => mark(&text.line, &text.within(&selected.columns(number))),
+            None => text.line,
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(shown), text_area);
+    draw_lines_below(frame, area, below);
+}
+
+/// The lines that fit into the area from the top one on, and where they are in
+/// the chat. What can be clicked in them is noted too.
+fn visible_lines(
+    app: &mut App,
+    area: Rect,
+    blocks: &[Laid],
+    top: usize,
+) -> (Vec<ChatLine>, Vec<TextLine>) {
+    let height = usize::from(area.height);
     let mut line_number = 0;
     let mut shown = Vec::with_capacity(height);
-    for block in &blocks {
+    let mut places = Vec::with_capacity(height);
+    for block in blocks {
         let start = line_number + block.gap;
         let end = line_number + block.height();
         if end > top && line_number < top + height {
@@ -228,27 +274,20 @@ fn draw_history(
                 }
             }
             for number in line_number.max(top)..end.min(top + height) {
-                shown.push(block.line(number - line_number));
+                let offset = number - line_number;
+                shown.push(block.line(offset));
+                places.push(ChatLine {
+                    place: block.place,
+                    offset,
+                });
             }
         }
         line_number = end;
     }
-    let is_empty = shown.is_empty();
-    let text_area = Rect {
-        x: area.x + 1,
-        width: area.width.saturating_sub(2),
-        ..area
-    };
-    if is_empty {
-        let hint = match chat {
-            ChatId::Agent(id) if app.chats.timeline(id).is_some() => "",
-            ChatId::Agent(_) => "Loading…",
-            ChatId::New { .. } => "Write a message to start a chat.",
-        };
-        super::list::draw_message(frame, area, hint);
-        return;
-    }
-    frame.render_widget(Paragraph::new(shown), text_area);
+    (places, shown)
+}
+
+fn draw_lines_below(frame: &mut Frame, area: Rect, below: usize) {
     if below > 0 {
         let text = format!(" ↓ {below} more ");
         let width = u16::try_from(text.chars().count()).unwrap_or_default();
@@ -261,6 +300,50 @@ fn draw_history(
         let style = Style::new().fg(theme::TEXT).bg(theme::SELECTED);
         frame.render_widget(Span::styled(text, style), badge.intersection(area));
     }
+}
+
+/// What is selected of the chat, now that it is known what the mouse points
+/// at. Copies it if that was asked for.
+fn follow_selection(app: &mut App, chat: &ChatId, blocks: &[Laid]) -> Option<SelectedRange> {
+    let chats = &mut app.chats;
+    let shown = &chats.shown_text;
+    let selection = chats
+        .selection
+        .as_mut()
+        .filter(|selection| selection.fits(chat, shown.area.width))?;
+    selection.follow(shown);
+    let range = selection.range(|line| find_line(blocks, line));
+    if std::mem::take(&mut selection.is_copy_wanted) {
+        let text = selected_text(blocks, range);
+        chats.selected_text = Some(text).filter(|text| !text.is_empty());
+    }
+    Some(range)
+}
+
+/// The text as it was written: without what decorates it, and with the lines
+/// that only the width broke in one piece.
+fn selected_text(blocks: &[Laid], range: SelectedRange) -> String {
+    let (first, last) = range.lines().into_inner();
+    let mut selected = String::new();
+    let mut start = 0;
+    for block in blocks {
+        let end = start + block.height();
+        for number in start.max(first)..end.min(last.saturating_add(1)) {
+            let text = block.line(number - start);
+            match text.joint {
+                _ if number == first => {}
+                Some(joint) => selected.push_str(joint),
+                None => {
+                    selected.truncate(selected.trim_end_matches(' ').len());
+                    selected.push('\n');
+                }
+            }
+            let columns = text.within(&range.columns(number));
+            selected.push_str(&text_in(&text.line, &columns));
+        }
+        start = end;
+    }
+    selected.trim_matches('\n').trim_end().to_string()
 }
 
 struct Laid {
@@ -283,7 +366,7 @@ struct LaidPicture {
     start: usize,
     /// The cells it takes, once it is loaded.
     grid: Option<Grid>,
-    lines: Vec<Line<'static>>,
+    lines: Vec<TextLine>,
 }
 
 impl LaidPicture {
@@ -312,7 +395,7 @@ impl Laid {
     }
 
     /// A line of the text, counted from its start.
-    fn content(&self, number: usize) -> Option<&Line<'static>> {
+    fn content(&self, number: usize) -> Option<&TextLine> {
         let mut shift = 0;
         for picture in &self.pictures {
             if number < picture.start {
@@ -328,7 +411,7 @@ impl Laid {
 
     /// A line, counted from the blank ones above, next to a rail for each
     /// fold around it.
-    fn line(&self, number: usize) -> Line<'static> {
+    fn line(&self, number: usize) -> TextLine {
         let content = number
             .checked_sub(self.gap)
             .and_then(|index| self.content(index));
@@ -336,10 +419,11 @@ impl Laid {
         if depth == 0 {
             return content.cloned().unwrap_or_default();
         }
-        let mut line = Line::from(span(RAIL.repeat(depth), theme::BORDER));
-        line.spans
-            .extend(content.into_iter().flat_map(|line| line.spans.clone()));
-        line
+        let rail = span(RAIL.repeat(depth), theme::BORDER);
+        let mut text = content.cloned().unwrap_or_default();
+        text.margin = text.margin.saturating_add(rail.width());
+        text.line.spans.insert(0, rail);
+        text
     }
 }
 
@@ -394,7 +478,7 @@ fn lay_out(app: &App, chat: &ChatId, width: usize, cache: &mut HistoryCache) -> 
         let mut block = match &entry.row {
             Row::Turn(fold) | Row::Steps(fold) => {
                 let line = timeline::render_fold(fold, width);
-                let text = Rc::new(vec![line].into());
+                let text = Rc::new(vec![line.into()].into());
                 Laid {
                     fold: Some(fold.id.clone()),
                     ..Laid::new(entry, text, previous)
@@ -423,7 +507,7 @@ fn lay_out_pictures(app: &App, text: &Rendered, width: usize) -> Vec<LaidPicture
     let mut shift = 0;
     let lay_out = |place: &PictureLine| {
         let path = app.root_path.join(&place.path);
-        let label = text.lines.get(place.line).cloned().unwrap_or_default();
+        let label = text.lines.get(place.line).cloned().unwrap_or_default().line;
         // Keeps the picture as far in as a list puts its text.
         let indent = label
             .spans
@@ -435,15 +519,21 @@ fn lay_out_pictures(app: &App, text: &Rendered, width: usize) -> Vec<LaidPicture
             Some((picture, grid)) => picture::render(picture, grid)
                 .map(|mut line| {
                     line.spans.insert(0, Span::raw(" ".repeat(indent)));
-                    line
+                    // Its characters mean nothing outside the terminal.
+                    TextLine {
+                        line,
+                        margin: usize::MAX,
+                        joint: Some(""),
+                        ..TextLine::default()
+                    }
                 })
                 .collect(),
             None if app.pictures.is_missing(&path) => {
                 let mut label = label;
                 label.push_span(span(" (not available)", theme::DISABLED));
-                vec![Line::from(cut(label.spans, width))]
+                vec![Line::from(cut(label.spans, width)).into()]
             }
-            None => vec![label],
+            None => vec![label.into()],
         };
         let start = place.line + shift;
         shift += lines.len() - 1;
@@ -464,7 +554,7 @@ fn ending(app: &App, width: usize) -> Option<Laid> {
     {
         return Some(Laid {
             place: Place::END,
-            text: Rc::new(markdown::render(plan, width).lines.into()),
+            text: Rc::new(Rendered::from(markdown::render(plan, width).lines)),
             pictures: Vec::new(),
             gap: 1,
             depth: 0,
@@ -615,6 +705,10 @@ fn draw_input(
         frame.render_widget(Line::from(hint), text_area);
     }
     let first = wrapped.first_row(inside.height);
+    app.chats.shown_input = Some(ShownInput {
+        area: text_area,
+        first_row: first,
+    });
     let rows: Vec<Line> = input_rows(wrapped).skip(first).collect();
     if !is_empty {
         frame.render_widget(Paragraph::new(rows), text_area);

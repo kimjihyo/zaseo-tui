@@ -19,6 +19,8 @@ pub struct TextArea {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wrapped {
     pub rows: Vec<String>,
+    /// Where each row starts in the text.
+    starts: Vec<usize>,
     /// The selected bytes of each row.
     pub selected: Vec<Range<usize>>,
     pub cursor_row: usize,
@@ -62,11 +64,25 @@ impl TextArea {
         (!range.is_empty()).then_some(range)
     }
 
+    pub fn selected_text(&self) -> Option<String> {
+        self.text.get(self.selection()?).map(str::to_string)
+    }
+
     /// What a key puts on the clipboard. `handle` does the rest of cutting.
     pub fn clip(&self, key: Key) -> Option<String> {
         let is_clip = key.command && matches!(key.code, Code::Char('c' | 'x'));
-        let selection = self.selection().filter(|_| is_clip)?;
-        self.text.get(selection).map(str::to_string)
+        self.selected_text().filter(|_| is_clip)
+    }
+
+    /// Moves the cursor to a cell of the wrapped text, selecting what is in
+    /// between or nothing.
+    pub fn point_at(&mut self, width: usize, row: usize, column: usize, is_selecting: bool) {
+        let wrapped = self.wrap(width);
+        let row = row.min(wrapped.rows.len() - 1);
+        let text = wrapped.rows.get(row).map_or("", String::as_str);
+        let start = wrapped.starts.get(row).copied().unwrap_or_default();
+        self.anchor = is_selecting.then_some(self.anchor.unwrap_or(self.cursor));
+        self.cursor = start + offset_at(text, column);
     }
 
     fn delete_selection(&mut self) -> bool {
@@ -243,20 +259,13 @@ impl TextArea {
             (end + 1, end + 1 + rest.find('\n').unwrap_or(rest.len()))
         };
         let line = self.text.get(start..end).unwrap_or_default();
-        let mut width = 0;
-        self.cursor = start
-            + line
-                .grapheme_indices(true)
-                .find(|(_, grapheme)| {
-                    width += grapheme.width();
-                    width > column
-                })
-                .map_or(line.len(), |(offset, _)| offset);
+        self.cursor = start + offset_at(line, column);
     }
 
     pub fn wrap(&self, width: usize) -> Wrapped {
         let width = width.max(2);
         let mut rows = vec![String::new()];
+        let mut starts = vec![0];
         let mut selected = vec![0..0];
         let selection = self.selection().unwrap_or_default();
         let (mut column, mut cursor) = (0, (0, 0));
@@ -265,6 +274,7 @@ impl TextArea {
             let grapheme_width = if is_newline { 0 } else { grapheme.width() };
             if column + grapheme_width > width {
                 rows.push(String::new());
+                starts.push(offset);
                 column = 0;
             }
             if offset == self.cursor {
@@ -273,6 +283,7 @@ impl TextArea {
             let rows_before = rows.len() - 1;
             if is_newline {
                 rows.push(String::new());
+                starts.push(offset + grapheme.len());
                 column = 0;
             } else if let Some(row) = rows.last_mut() {
                 if selection.contains(&offset) {
@@ -291,6 +302,7 @@ impl TextArea {
         if self.cursor == self.text.len() {
             if column >= width {
                 rows.push(String::new());
+                starts.push(self.text.len());
                 column = 0;
             }
             cursor = (rows.len() - 1, column);
@@ -298,11 +310,23 @@ impl TextArea {
         selected.resize(rows.len(), 0..0);
         Wrapped {
             rows,
+            starts,
             selected,
             cursor_row: cursor.0,
             cursor_column: cursor.1,
         }
     }
+}
+
+/// The start of the grapheme in a column of a line.
+fn offset_at(line: &str, column: usize) -> usize {
+    let mut width = 0;
+    line.grapheme_indices(true)
+        .find(|(_, grapheme)| {
+            width += grapheme.width();
+            width > column
+        })
+        .map_or(line.len(), |(offset, _)| offset)
 }
 
 #[cfg(test)]
@@ -371,6 +395,20 @@ mod tests {
         assert_eq!(area.wrap(4).selected, [0..4, 0..2, 0..0, 0..6, 0..0]);
         area.handle(Key::parse("shift-left").unwrap());
         assert_eq!(area.wrap(8).selected, [0..6, 0..0, 0..3]);
+    }
+
+    #[test]
+    fn the_mouse_places_the_cursor_and_selects() {
+        let mut area = TextArea::with_text("abcdef\n한글");
+        let mut point = |row, column, is_selecting| {
+            area.point_at(4, row, column, is_selecting);
+            (area.cursor, area.selected_text())
+        };
+        assert_eq!(point(1, 1, false), (5, None));
+        assert_eq!(point(2, 3, true), (10, Some("f\n한".into())));
+        assert_eq!(point(0, 0, true), (0, Some("abcde".into())));
+        assert_eq!(point(9, 9, true).0, 13);
+        assert_eq!(point(1, 9, false), (6, None));
     }
 
     #[test]

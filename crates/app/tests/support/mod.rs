@@ -149,6 +149,42 @@ impl Zaseo {
         self.type_text(&format!("\x1b{sequence}"));
     }
 
+    /// Presses the mouse on the start of a text and moves it to its end,
+    /// without letting go: that would replace the clipboard.
+    pub(crate) fn drag_over(&self, text: &str) {
+        let (row, column) = self.find(text);
+        let end = column + u16::try_from(text.len()).unwrap() - 1;
+        self.type_text(&format!("\x1b[<0;{};{}M", column + 1, row + 1));
+        self.type_text(&format!("\x1b[<32;{};{}M", end + 1, row + 1));
+    }
+
+    /// The row and column of an ASCII text.
+    fn find(&self, text: &str) -> (u16, u16) {
+        let screen = self.screen.lock().unwrap();
+        let screen = screen.screen();
+        let is_at = |row: u16, column: u16| {
+            (column..).zip(text.chars()).all(|(column, character)| {
+                let cell = screen.cell(row, column);
+                cell.is_some_and(|cell| cell.contents() == character.to_string())
+            })
+        };
+        (0..ROWS)
+            .flat_map(|row| (0..COLUMNS).map(move |column| (row, column)))
+            .find(|(row, column)| is_at(*row, *column))
+            .unwrap()
+    }
+
+    /// Waits until a text has another background than the cell before it.
+    pub(crate) async fn see_marked(&self, text: &str) {
+        let (row, column) = self.find(text);
+        self.wait_until(&format!("{text} marked"), |_| {
+            let screen = self.screen.lock().unwrap();
+            let color = |column| screen.screen().cell(row, column).unwrap().bgcolor();
+            color(column) != color(column - 1)
+        })
+        .await;
+    }
+
     /// Waits for a text to show up.
     pub(crate) async fn see(&self, text: &str) {
         self.wait_until(text, |screen| screen.contains(text)).await;

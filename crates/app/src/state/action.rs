@@ -58,6 +58,7 @@ pub enum Action {
     CycleMode,
     CycleDetail,
     CopyReply,
+    CopySelection,
     Interrupt,
     SendMessage,
     AnswerRequest,

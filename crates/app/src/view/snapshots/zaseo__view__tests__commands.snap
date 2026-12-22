@@ -9,9 +9,9 @@ expression: screen.draw()
 │    │   2   Copy the line up                                                    alt-shift-up │    │
 │    │   3   Copy the file's path                                          cmd-alt-c, cmd-k p │    │
 │    │   4   Copy the file's path in the project                                    cmd-alt-C │    │
-│    │   5   Chat history: Copy the last reply                                              y │    │
-│    │   6   Git panel: history: Copy the commit's id                                       y │    │
-│────│                                                                                        │    │
+│    │   5   Chat input: Copy the selection                                             cmd-c │    │
+│    │   6   Chat history: Copy the last reply                                              y │    │
+│────│   7   Git panel: history: Copy the commit's id                                       y │    │
 │ Mes│                                                                                        │    │
 │ Def└────────────────────────────────────────────────────────────────────────────────────────┘    │
 └────────────────────────────────────────┘└────────────────────────────────────────────────────────┘
