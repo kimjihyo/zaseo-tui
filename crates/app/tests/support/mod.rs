@@ -1,0 +1,180 @@
+//! Runs the real program on a pseudo-terminal, against a stand-in daemon, and
+//! reads its screen the way a person would.
+
+use std::io::{Read as _, Write};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use serde_json::json;
+use tempfile::TempDir;
+use zaseo_paseo::testing::{FakeDaemon, agent, workspace};
+use zaseo_repo::testing::TestRepo;
+
+const COLUMNS: u16 = 180;
+const ROWS: u16 = 40;
+const WAIT: Duration = Duration::from_secs(10);
+
+type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
+
+pub(crate) struct Zaseo {
+    pub(crate) daemon: FakeDaemon,
+    pub(crate) repo: TestRepo,
+    pub(crate) home: TempDir,
+    screen: Arc<Mutex<vt100::Parser>>,
+    writer: SharedWriter,
+    child: Box<dyn Child + Send + Sync>,
+    _master: Box<dyn MasterPty + Send>,
+}
+
+impl Zaseo {
+    /// Starts in a repository with one commit and one changed file.
+    pub(crate) async fn start() -> Self {
+        let repo = TestRepo::new();
+        repo.commit("first commit", &[("src/main.txt", "alpha\nneedle\n")]);
+        repo.write("src/main.txt", "alpha\nneedle\nadded\n");
+        let daemon = FakeDaemon::start().await;
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("config/zaseo");
+        std::fs::create_dir_all(&config).unwrap();
+        let address = daemon.config().address;
+        let settings = format!(
+            "[paseo]\naddress = \"{address}\"\nstarts_daemon = false\n\
+             [editor]\nhas_language_servers = false\n[terminal]\nshell = \"/bin/sh\"\n"
+        );
+        std::fs::write(config.join("config.toml"), settings).unwrap();
+        let mut zaseo = Self::spawn(daemon, repo, home);
+        zaseo.answer_daemon().await;
+        zaseo
+    }
+
+    fn spawn(daemon: FakeDaemon, repo: TestRepo, home: TempDir) -> Self {
+        let size = PtySize {
+            rows: ROWS,
+            cols: COLUMNS,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        let pair = native_pty_system().openpty(size).unwrap();
+        let child = pair
+            .slave
+            .spawn_command(command(&daemon, repo.path(), home.path()))
+            .unwrap();
+        let screen = Arc::new(Mutex::new(vt100::Parser::new(ROWS, COLUMNS, 0)));
+        let writer: SharedWriter = Arc::new(Mutex::new(pair.master.take_writer().unwrap()));
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        std::thread::spawn({
+            let (screen, writer) = (screen.clone(), writer.clone());
+            move || {
+                let mut buffer = vec![0; 64 * 1024];
+                while let Ok(count @ 1..) = reader.read(&mut buffer) {
+                    let output = &buffer[..count];
+                    // The question every terminal answers: what are you?
+                    if output.windows(3).any(|bytes| bytes == b"\x1b[c") {
+                        writer.lock().unwrap().write_all(b"\x1b[?62c").unwrap();
+                    }
+                    screen.lock().unwrap().process(output);
+                }
+            }
+        });
+        Self {
+            daemon,
+            repo,
+            home,
+            screen,
+            writer,
+            child,
+            _master: pair.master,
+        }
+    }
+
+    async fn answer_daemon(&mut self) {
+        let request = self.daemon.next_request("fetch_workspaces_request").await;
+        let directory = self.repo.path().to_str().unwrap();
+        let entries = [workspace("demo-space", directory)];
+        self.daemon.respond(
+            &request,
+            "fetch_workspaces_response",
+            json!({"entries": entries, "pageInfo": {}}),
+        );
+        let request = self.daemon.next_request("fetch_agents_request").await;
+        let entries = [json!({"agent": agent("demo-chat", "demo-space")})];
+        self.daemon.respond(
+            &request,
+            "fetch_agents_response",
+            json!({"entries": entries, "pageInfo": {}}),
+        );
+    }
+
+    pub(crate) fn contents(&self) -> String {
+        self.screen.lock().unwrap().screen().contents()
+    }
+
+    pub(crate) fn type_text(&self, text: &str) {
+        let mut writer = self.writer.lock().unwrap();
+        writer.write_all(text.as_bytes()).unwrap();
+        writer.flush().unwrap();
+    }
+
+    /// Waits for a text to show up.
+    pub(crate) async fn see(&self, text: &str) {
+        self.wait_until(text, |screen| screen.contains(text)).await;
+    }
+
+    pub(crate) async fn no_longer_see(&self, text: &str) {
+        self.wait_until(&format!("no {text}"), |screen| !screen.contains(text))
+            .await;
+    }
+
+    async fn wait_until(&self, goal: &str, is_reached: impl Fn(&str) -> bool) {
+        let started = Instant::now();
+        loop {
+            let contents = self.contents();
+            if is_reached(&contents) {
+                return;
+            }
+            assert!(
+                started.elapsed() < WAIT,
+                "waited for `{goal}` in\n{contents}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    pub(crate) async fn wait_for_exit(&mut self) -> bool {
+        let started = Instant::now();
+        while started.elapsed() < WAIT {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status.success();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("still running:\n{}", self.contents());
+    }
+}
+
+impl Drop for Zaseo {
+    fn drop(&mut self) {
+        self.child.kill().ok();
+        self.child.wait().ok();
+    }
+}
+
+fn command(daemon: &FakeDaemon, directory: &Path, home: &Path) -> CommandBuilder {
+    let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_zaseo"));
+    command.arg(directory);
+    command.cwd(directory);
+    command.env("TERM", "xterm-256color");
+    command.env("PASEO_HOME", daemon.config().home);
+    command.env("SHELL", "/bin/sh");
+    for (variable, name) in [
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CACHE_HOME", "cache"),
+    ] {
+        command.env(variable, home.join(name));
+    }
+    command
+}

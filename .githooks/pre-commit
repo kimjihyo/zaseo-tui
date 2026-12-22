@@ -1,2 +1,5 @@
 #!/bin/sh
+# git points these at this repository, which would mislead the git that tests
+# run in their own.
+unset $(git rev-parse --local-env-vars)
 exec "$(git rev-parse --show-toplevel)/script/check"

@@ -1,0 +1,119 @@
+//! The whole program, from keys to screen. Details belong in the tests of the
+//! state and the view, which are much faster.
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+
+mod support;
+
+use serde_json::json;
+use support::Zaseo;
+
+const PREFIX: &str = "\x01";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_reaches_the_daemon_and_its_reply_the_screen() {
+    let mut zaseo = Zaseo::start().await;
+    zaseo.see("demo-space").await;
+    zaseo.see("demo-chat").await;
+    let request = zaseo
+        .daemon
+        .next_request("fetch_agent_timeline_request")
+        .await;
+    let entry =
+        json!({"item": {"type": "assistant_message", "text": "earlier reply"}, "seqEnd": 1});
+    zaseo.daemon.respond(
+        &request,
+        "fetch_agent_timeline_response",
+        json!({"agentId": "demo-chat", "direction": "tail", "epoch": "e", "entries": [entry]}),
+    );
+    zaseo.see("earlier reply").await;
+
+    zaseo.type_text("안녕 agent\r");
+    let sent = zaseo
+        .daemon
+        .next_request("send_agent_message_request")
+        .await;
+    assert_eq!(sent["text"], "안녕 agent");
+    assert_eq!(sent["agentId"], "demo-chat");
+    zaseo.daemon.send(
+        "agent_stream",
+        &json!({"agentId": "demo-chat", "epoch": "e", "seq": 3, "event": {
+            "type": "timeline", "item": {"type": "assistant_message", "text": "live **reply**"},
+        }}),
+    );
+    zaseo.see("live reply").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_is_shown_edited_and_committed() {
+    let zaseo = Zaseo::start().await;
+    zaseo.type_text(&format!("{PREFIX}g"));
+    zaseo.see("Changes 1").await;
+    zaseo.see("main.txt src").await;
+    // The diff opens in Neovim.
+    zaseo.type_text("jo");
+    zaseo.see("main.txt (diff)").await;
+    zaseo.see("added").await;
+
+    zaseo.type_text(&format!("{PREFIX}gO"));
+    zaseo.see("needle").await;
+    zaseo.type_text("ggdd:w\r");
+    zaseo.no_longer_see("alpha").await;
+    let saved = zaseo.repo.path().join("src/main.txt");
+    assert_eq!(std::fs::read_to_string(saved).unwrap(), "needle\nadded\n");
+
+    zaseo.type_text(&format!("{PREFIX}gX"));
+    zaseo.see("☑").await;
+    zaseo.type_text("isecond commit\r");
+    zaseo.see("Committed").await;
+    zaseo.see("No changes").await;
+    let subject = zaseo.repo.git(&["log", "-1", "--format=%s"]);
+    assert_eq!(subject.trim(), "second commit");
+    zaseo.type_text("\t");
+    zaseo.see("second commit").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_changed_elsewhere_show_by_themselves() {
+    let zaseo = Zaseo::start().await;
+    zaseo.type_text(&format!("{PREFIX}g"));
+    zaseo.see("Changes 1").await;
+    // Watching starts in the background.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    zaseo.repo.write("other.txt", "new\n");
+    zaseo.see("Changes 2").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_leads_into_the_file() {
+    let zaseo = Zaseo::start().await;
+    zaseo.type_text(&format!("{PREFIX}/needle"));
+    zaseo.see("1 result in 1 file").await;
+    zaseo.type_text("\rjo");
+    zaseo.see("alpha").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shell_runs_in_the_workspace() {
+    let zaseo = Zaseo::start().await;
+    zaseo.type_text(&format!("{PREFIX}t"));
+    zaseo.see(" Terminal ").await;
+    zaseo.type_text("echo $((6 * 7))-$(ls)\r");
+    zaseo.see("42-src").await;
+    zaseo.type_text("exit\r");
+    zaseo.no_longer_see(" Terminal ").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_gives_the_terminal_back_and_remembers_the_layout() {
+    let mut zaseo = Zaseo::start().await;
+    zaseo.see("demo-space").await;
+    zaseo.type_text(&format!("{PREFIX}1"));
+    zaseo.no_longer_see("Workspaces").await;
+    zaseo.type_text(&format!("{PREFIX}q"));
+    assert!(zaseo.wait_for_exit().await);
+    assert!(!zaseo.contents().contains("ctrl-a ? help"));
+    let state = zaseo.home.path().join("state/zaseo/state.json");
+    let state: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(state).unwrap()).unwrap();
+    assert_eq!(state["panes"], json!(["chat", "panel", "editor"]));
+}
