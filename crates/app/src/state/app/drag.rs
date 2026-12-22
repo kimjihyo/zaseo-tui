@@ -1,4 +1,4 @@
-//! What the mouse does in the chat while its button is down.
+//! What the mouse does while its button is down.
 
 use std::time::Duration;
 
@@ -6,6 +6,7 @@ use ratatui::layout::Position;
 
 use super::super::event::{Mouse, MouseKind, Timer};
 use super::super::job::Effect;
+use super::super::layout::Divider;
 use super::super::panes::Focus;
 use super::super::selection::Selection;
 use super::App;
@@ -25,6 +26,11 @@ pub(super) enum Drag {
     },
     Select,
     SelectInput,
+    Resize {
+        divider: Divider,
+        /// From the mouse to the border, which is as wide as two cells.
+        offset: u16,
+    },
 }
 
 impl App {
@@ -54,7 +60,22 @@ impl App {
                 self.drag = Some(Drag::SelectInput);
                 true
             }
+            HitTarget::Divider(divider) => {
+                self.drag = Some(Drag::Resize {
+                    divider: *divider,
+                    offset: hit.area.x + 1 - mouse.column.min(hit.area.x + 1),
+                });
+                true
+            }
             _ => false,
+        }
+    }
+
+    /// The border that the mouse holds.
+    pub fn held_divider(&self) -> Option<Divider> {
+        match &self.drag {
+            Some(Drag::Resize { divider, .. }) => Some(*divider),
+            _ => None,
         }
     }
 
@@ -93,11 +114,22 @@ impl App {
                 self.point_in_input(to, true);
                 Drag::SelectInput
             }
+            Drag::Resize { divider, offset } => {
+                let x = to.x.saturating_add(offset);
+                self.widths = self
+                    .widths
+                    .move_divider(self.window, &self.panes, divider, x);
+                drag
+            }
         };
         if !is_released {
             self.drag = Some(drag);
-        } else if matches!(drag, Drag::Select) {
-            self.copy_selection();
+            return true;
+        }
+        match drag {
+            Drag::Select => self.copy_selection(),
+            Drag::Resize { .. } => self.effects.push(Effect::SaveState),
+            Drag::Click { .. } | Drag::SelectInput => {}
         }
         true
     }

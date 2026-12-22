@@ -64,6 +64,20 @@ async fn the_mouse_selects_text_of_the_chat() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_dragged_border_is_where_it_was_left_in_the_next_run() {
+    let mut zaseo = Zaseo::start().await;
+    zaseo.see("demo-chat").await;
+    // Terminals count from one: the border is between columns 32 and 33.
+    zaseo.type_text("\x1b[<0;33;10M\x1b[<32;50;10M\x1b[<0;50;10m");
+    zaseo.type_text(&format!("{PREFIX}q"));
+    assert!(zaseo.wait_for_exit().await);
+    let state = zaseo.home.path().join("state/zaseo/state.json");
+    let state = std::fs::read_to_string(state).unwrap();
+    let state: serde_json::Value = serde_json::from_str(&state).unwrap();
+    assert_eq!(state["widths"]["workspaces"], 49);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_new_workspace_shows_once_the_daemon_made_it() {
     let mut zaseo = Zaseo::start().await;
     zaseo.see("demo-chat").await;

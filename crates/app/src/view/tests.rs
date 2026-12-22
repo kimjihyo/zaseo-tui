@@ -421,6 +421,30 @@ fn the_selected_workspace_has_a_button_to_archive_it() {
 }
 
 #[test]
+fn the_border_between_two_panes_follows_the_mouse() {
+    // Both cells of the border can be held.
+    for column in [31, 32] {
+        let mut screen = Screen::new(170, 24);
+        let at = |x| Position::new(x, 10);
+        screen.draw();
+        let border = |screen: &mut Screen| screen.find("┌ alpha").x;
+        let editor = screen.find("┌ Editor").x;
+        assert_eq!(border(&mut screen), 32);
+        screen.mouse(MouseKind::Press, at(column));
+        screen.mouse(MouseKind::Drag, at(column + 7));
+        assert_eq!(border(&mut screen), 39);
+        let lit = screen.terminal.backend().buffer()[at(39)].fg;
+        assert_eq!(lit, theme::BORDER_FOCUSED);
+        screen.driver.effects.clear();
+        screen.mouse(MouseKind::Release, at(column + 3));
+        assert!(screen.driver.effects.contains(&Effect::SaveState));
+        screen.mouse(MouseKind::Drag, at(60));
+        assert_eq!(border(&mut screen), 35, "it was let go");
+        assert_eq!(screen.find("┌ Editor").x, editor);
+    }
+}
+
+#[test]
 fn dragging_over_a_chat_copies_the_text_as_it_was_written() {
     let mut screen = Screen::new(170, 30);
     let user = json!({"type": "user_message", "text": "Please look at the 한글 text that is long", "messageId": "u"});

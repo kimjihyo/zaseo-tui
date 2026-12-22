@@ -8,12 +8,15 @@ use super::panes::{Pane, Panes};
 pub struct Widths {
     pub workspaces: u16,
     pub panel: u16,
-    /// Share of the chat, in percent of what it splits with the editor.
-    pub chat_percent: u16,
+    /// The chat's part of what it splits with the editor, out of
+    /// [`WHOLE_SHARE`]. Percents would make a dragged border jump.
+    pub chat_share: u16,
 }
 
 const MINIMUM_WIDTH: u16 = 16;
 const STEP: u16 = 4;
+const WHOLE_SHARE: u16 = 10_000;
+const SHARE_STEP: u16 = 400;
 const TERMINAL_PERCENT: u16 = 35;
 
 impl Default for Widths {
@@ -21,29 +24,82 @@ impl Default for Widths {
         Self {
             workspaces: 32,
             panel: 40,
-            chat_percent: 42,
+            chat_share: 4_200,
         }
     }
 }
 
 impl Widths {
     pub fn adjust(&mut self, pane: Pane, is_wider: bool) {
-        let step = |value: u16, low: u16, high: u16| {
-            let value = if is_wider {
-                value.saturating_add(STEP)
+        // Never past a limit, though the mouse may have gone past it already.
+        let step = |value: u16, step: u16, low: u16, high: u16| {
+            if is_wider {
+                (value + step).min(high).max(value)
             } else {
-                value.saturating_sub(STEP)
-            };
-            value.clamp(low, high)
+                value.saturating_sub(step).max(low).min(value)
+            }
         };
         match pane {
-            Pane::Workspaces => self.workspaces = step(self.workspaces, MINIMUM_WIDTH, 80),
-            Pane::Panel => self.panel = step(self.panel, MINIMUM_WIDTH, 120),
-            Pane::Chat => self.chat_percent = step(self.chat_percent, 20, 80),
+            Pane::Workspaces => self.workspaces = step(self.workspaces, STEP, MINIMUM_WIDTH, 80),
+            Pane::Panel => self.panel = step(self.panel, STEP, MINIMUM_WIDTH, 120),
+            Pane::Chat => self.chat_share = step(self.chat_share, SHARE_STEP, 2_000, 8_000),
             Pane::Editor | Pane::Terminal => self.adjust(Pane::Chat, !is_wider),
         }
     }
+
+    /// Moves the border between two columns as near to `x` as it can go: both
+    /// keep a minimum, and no pane may have to hide for want of room.
+    pub fn move_divider(self, window: Rect, panes: &Panes, divider: Divider, x: u16) -> Self {
+        let columns = Areas::new(window, panes, self).columns();
+        let index = columns.iter().position(|(column, _)| *column == divider.0);
+        let Some([(_, left), (_, right)]) = index.and_then(|index| columns.get(index..index + 2))
+        else {
+            return self;
+        };
+        let shown = shown_panes(window.width, panes, self);
+        let border = left.right();
+        (0..x.abs_diff(border))
+            .map(|back| if x > border { x - back } else { x + back })
+            .filter(|x| *x >= left.x + MINIMUM_WIDTH && *x + MINIMUM_WIDTH <= right.right())
+            .map(|x| self.with_border_at(&columns, divider, x))
+            .find(|widths| shown_panes(window.width, panes, *widths) == shown)
+            .unwrap_or(self)
+    }
+
+    /// The widths that leave every other border where it is.
+    fn with_border_at(self, columns: &[(Column, Rect)], divider: Divider, x: u16) -> Self {
+        let is_after = |other: &(Column, Rect)| other.0 == divider.0;
+        let right = columns.iter().skip_while(|it| !is_after(it)).nth(1);
+        let width = |wanted: Column| {
+            let (column, area) = columns.iter().find(|(column, _)| *column == wanted)?;
+            Some(if *column == divider.0 {
+                x - area.x
+            } else if right.is_some_and(|(right, _)| right == column) {
+                area.right() - x
+            } else {
+                area.width
+            })
+        };
+        let mut widths = self;
+        let (chat, editor) = (width(Column::Chat), width(Column::Editor));
+        if let Some(workspaces) = width(Column::Workspaces) {
+            widths.workspaces = workspaces;
+        }
+        // Next to nothing but the workspaces, the panel takes what is left.
+        if let Some(panel) = width(Column::Panel).filter(|_| chat.or(editor).is_some()) {
+            widths.panel = panel;
+        }
+        if let (Some(chat), Some(editor)) = (chat, editor) {
+            let share = u32::from(chat) * u32::from(WHOLE_SHARE) / u32::from(chat + editor).max(1);
+            widths.chat_share = u16::try_from(share).unwrap_or(WHOLE_SHARE);
+        }
+        widths
+    }
 }
+
+/// The border on the right of a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Divider(Column);
 
 /// Where everything goes, borders included.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -80,13 +136,13 @@ impl Areas {
             columns.push((Column::Workspaces, fixed(widths.workspaces, is_last)));
         }
         if has_chat {
-            columns.push((Column::Chat, Constraint::Fill(widths.chat_percent.max(1))));
+            columns.push((Column::Chat, Constraint::Fill(widths.chat_share.max(1))));
         }
         if is_shown(Pane::Panel) {
             columns.push((Column::Panel, fixed(widths.panel, true)));
         }
         if has_editor_column {
-            let share = 100_u16.saturating_sub(widths.chat_percent).max(1);
+            let share = WHOLE_SHARE.saturating_sub(widths.chat_share).max(1);
             columns.push((Column::Editor, Constraint::Fill(share)));
         }
 
@@ -107,6 +163,40 @@ impl Areas {
             }
         }
         areas
+    }
+
+    /// The columns that show, from left to right.
+    fn columns(&self) -> Vec<(Column, Rect)> {
+        let editor = match (self.editor, self.terminal) {
+            (Some(editor), Some(terminal)) => Some(editor.union(terminal)),
+            (editor, terminal) => editor.or(terminal),
+        };
+        [
+            (Column::Workspaces, self.workspaces),
+            (Column::Chat, self.chat),
+            (Column::Panel, self.panel),
+            (Column::Editor, editor),
+        ]
+        .into_iter()
+        .filter_map(|(column, area)| Some((column, area?)))
+        .collect()
+    }
+
+    /// The borders that can be dragged, with the cells they take: the edges of
+    /// both columns next to them.
+    pub fn dividers(&self) -> Vec<(Divider, Rect)> {
+        let columns = self.columns();
+        let lefts = columns.iter().take(columns.len().saturating_sub(1));
+        lefts
+            .map(|(column, area)| {
+                let cells = Rect {
+                    x: area.right().saturating_sub(1),
+                    width: 2,
+                    ..*area
+                };
+                (Divider(*column), cells)
+            })
+            .collect()
     }
 
     fn split_editor(&mut self, rect: Rect, has_editor: bool, has_terminal: bool) {
@@ -158,7 +248,7 @@ fn shown_panes(width: u16, panes: &Panes, widths: Widths) -> Vec<Pane> {
     shown
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Column {
     Workspaces,
     Chat,
@@ -248,12 +338,55 @@ mod tests {
     fn widening_the_editor_narrows_the_chat() {
         let mut widths = Widths::default();
         widths.adjust(Pane::Editor, true);
-        assert_eq!(widths.chat_percent, 38);
+        assert_eq!(widths.chat_share, 3_800);
         widths.adjust(Pane::Chat, true);
         assert_eq!(widths, Widths::default());
         for _ in 0..50 {
             widths.adjust(Pane::Panel, false);
         }
         assert_eq!(widths.panel, MINIMUM_WIDTH);
+    }
+
+    const WINDOW: Rect = Rect::new(0, 0, 200, 50);
+
+    /// Where the borders are after one was dragged.
+    fn drag(open: &[Pane], index: usize, x: u16) -> Vec<u16> {
+        let panes = Panes::new(open.to_vec());
+        let borders = |widths| {
+            let dividers = Areas::new(WINDOW, &panes, widths).dividers();
+            dividers
+                .into_iter()
+                .map(|(divider, cells)| (divider, cells.x + 1))
+        };
+        let widths = Widths::default();
+        let (divider, _) = borders(widths).nth(index).unwrap();
+        let widths = widths.move_divider(WINDOW, &panes, divider, x);
+        borders(widths).map(|(_, border)| border).collect()
+    }
+
+    #[test]
+    fn a_dragged_border_moves_and_the_others_stay() {
+        let all = &Pane::ALL;
+        assert_eq!(drag(all, 0, 32), [32, 86, 126], "where they start");
+        for x in 20..60 {
+            assert_eq!(drag(all, 0, x), [x, 86, 126]);
+            assert_eq!(drag(all, 1, x + 40), [32, x + 40, 126]);
+            assert_eq!(drag(all, 2, x + 90), [32, 86, x + 90]);
+        }
+        use Pane::{Chat, Editor, Panel, Terminal, Workspaces};
+        assert_eq!(drag(&[Workspaces, Panel], 0, 70), [70]);
+        assert_eq!(drag(&[Chat, Panel], 0, 70), [70]);
+        assert_eq!(drag(&[Chat, Terminal], 0, 70), [70]);
+        assert_eq!(drag(&[Workspaces, Panel, Editor], 0, 50), [50, 72]);
+        assert_eq!(drag(&[Workspaces, Editor], 0, 50), [50]);
+    }
+
+    #[test]
+    fn a_border_dragged_too_far_stops_before_a_pane_would_go() {
+        let all = &Pane::ALL;
+        assert_eq!(drag(all, 0, 0), [MINIMUM_WIDTH, 86, 126]);
+        assert_eq!(drag(all, 0, 199), [70, 86, 126]);
+        assert_eq!(drag(all, 2, 199), [32, 86, 184]);
+        assert_eq!(drag(&[Pane::Chat, Pane::Editor], 0, 0), [MINIMUM_WIDTH]);
     }
 }

@@ -29,6 +29,7 @@ use ratatui::widgets::{Block, Borders, Clear};
 
 use crate::state::action::Action;
 use crate::state::app::{App, Hit, HitTarget};
+use crate::state::layout::Areas;
 use crate::state::panel::Panel;
 use crate::state::panes::Focus;
 
@@ -59,8 +60,24 @@ impl View {
         if let Some(area) = areas.terminal {
             editor::draw_terminal(app, frame, area);
         }
+        draw_dividers(app, frame, &areas);
         status_bar::draw(app, frame, areas.status_bar);
         overlay::draw(app, frame);
+    }
+}
+
+/// Lets the borders between columns be dragged, and lights the one that is.
+fn draw_dividers(app: &mut App, frame: &mut Frame, areas: &Areas) {
+    let held = app.held_divider();
+    for (divider, area) in areas.dividers() {
+        if held == Some(divider) {
+            let style = Style::new().fg(theme::BORDER_FOCUSED);
+            frame.buffer_mut().set_style(area, style);
+        }
+        app.hits.push(Hit {
+            area,
+            target: HitTarget::Divider(divider),
+        });
     }
 }
 

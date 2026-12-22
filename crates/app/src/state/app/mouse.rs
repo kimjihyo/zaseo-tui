@@ -6,7 +6,7 @@ use super::super::action::Action;
 use super::super::chats::ChatId;
 use super::super::event::{Mouse, MouseKind};
 use super::super::job::Effect;
-use super::super::layout::inside;
+use super::super::layout::{Divider, inside};
 use super::super::panel::Panel;
 use super::super::panes::{Focus, Pane};
 use super::super::root::GitTab;
@@ -37,6 +37,7 @@ pub enum HitTarget {
     CommitMessage,
     SearchField(Field),
     PaneToggle(Pane),
+    Divider(Divider),
     Button(Action),
     OverlayRow(usize),
     /// Takes the click so that nothing under it does.
@@ -153,7 +154,7 @@ impl App {
             HitTarget::PaneToggle(pane) => self.toggle_pane(pane),
             HitTarget::Button(action) => self.run(action),
             HitTarget::OverlayRow(index) => self.click_overlay_row(index),
-            HitTarget::Overlay => {}
+            HitTarget::Divider(_) | HitTarget::Overlay => {}
         }
     }
 
