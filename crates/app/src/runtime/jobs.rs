@@ -30,6 +30,7 @@ struct Load {
     runs_again: bool,
 }
 
+/// These run one after another: they change files or the index.
 fn changes_index(job: &Job) -> bool {
     matches!(
         job,
@@ -40,6 +41,7 @@ fn changes_index(job: &Job) -> bool {
             | Job::Restore(_)
             | Job::Commit { .. }
             | Job::Pull
+            | Job::Replace { .. }
             | Job::RunStackCommand(_)
     )
 }
@@ -201,6 +203,11 @@ fn run(root: &Path, job: Job, cancel: &Cancel) -> Result<Outcome> {
             generation,
             result: repo::search(root, &options, cancel).map_err(|error| format!("{error:#}")),
         },
+        Job::Replace {
+            options,
+            replacement,
+            target,
+        } => Outcome::Replaced(repo::replace(root, &options, &replacement, &target)?),
         Job::LoadPullRequest => {
             Outcome::PullRequest(repo::load_overview(root).map_err(|error| format!("{error:#}")))
         }

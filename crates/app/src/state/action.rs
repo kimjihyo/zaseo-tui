@@ -95,6 +95,9 @@ pub enum Action {
     NextField,
     PreviousField,
     ToggleSearch(Toggle),
+    ReplaceInProject,
+    ReplaceSelected,
+    ReplaceAll,
 
     ScrollTerminalUp,
     ScrollTerminalDown,

@@ -7,7 +7,7 @@
 - 사용자가 하는 일이면 `state/action.rs`에 `Action`을 더하고 `input/keymap.rs`의 `BINDINGS`에 한 줄 더해요. 도움말과 문서는 여기서 나와요. `script/keys`로 문서를 다시 만들어요.
 - 파일·git·GitHub이 필요하면 `crates/repo`에 함수를 만들고 `TestRepo`로 테스트해요. 그다음 `state/job.rs`에 `Job`과 `Outcome`을 더하고 `runtime/jobs.rs`에서 이어요.
 - 데몬이 필요하면 `crates/paseo`의 `Request`와 `Event`에 더하고 `FakeDaemon`으로 테스트해요.
-- 에디터가 필요하면 `crates/editor`의 `Command`와 `nvim/lua/zaseo/bridge.lua`에 같은 이름으로 더해요.
+- 에디터가 필요하면 `crates/editor`의 `Command`와 `nvim/lua/zaseo/bridge.lua`에 같은 이름으로 더해요. 편집 명령이면 `nvim/lua/zaseo/commands.lua`에 함수를 만들고 `BINDINGS`에 `Edit("이름")`으로 한 줄만 더하면 돼요.
 
 ## 2. 상태를 바꿔요
 

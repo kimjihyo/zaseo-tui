@@ -21,6 +21,7 @@
 - `ctrl-a g`, `ctrl-G`: Git panel
 - `ctrl-a r`: Pull request panel
 - `ctrl-a /`, `cmd-F`: Search the project
+- `ctrl-a H`, `cmd-H`: Replace in the project
 - `cmd-0`: Go to the panel
 - `ctrl-cmd-i`: Go to the chat
 - `ctrl-a p`, `cmd-p`: Find a file by name
@@ -219,6 +220,8 @@
 
 - `o`, `enter`: Open the match
 - `i`, `/`: Edit the search
+- `r`: Replace in the line or file
+- `R`, `cmd-alt-enter`: Replace in every file found
 - `l`, `right`: Expand
 - `h`, `left`: Collapse, or go to the file
 - `alt-c`, `cmd-alt-c`: Match case
@@ -229,6 +232,7 @@
 ## Search fields
 
 - `enter`, `esc`: Go to the results
+- `cmd-alt-enter`: Replace in every file found
 - `tab`, `down`: Next field
 - `shift-tab`, `up`: Previous field
 - `alt-c`, `cmd-alt-c`: Match case

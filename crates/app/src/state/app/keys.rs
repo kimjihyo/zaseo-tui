@@ -8,6 +8,7 @@ use super::super::overlay::Overlay;
 use super::super::panel::Panel;
 use super::super::panes::{Direction, Focus};
 use super::super::root::GitTab;
+use super::super::search::Field;
 use super::super::text_area::TextArea;
 use super::App;
 use crate::input::key::Key;
@@ -141,7 +142,8 @@ impl App {
 
     /// Search runs as its fields change.
     fn text_changed(&mut self) {
-        if self.contexts().first() == Some(&Context::SearchField) {
+        let is_search = self.contexts().first() == Some(&Context::SearchField);
+        if is_search && self.root.search.editing != Some(Field::Replacement) {
             self.schedule_search();
         }
     }

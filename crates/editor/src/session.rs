@@ -24,6 +24,7 @@ const NOTIFICATION: u64 = 2;
 const SYMBOLS: &str = "symbols";
 const WORKSPACE_SYMBOLS: &str = "workspace_symbols";
 const PROBLEMS: &str = "problems";
+const REFERENCES: &str = "references";
 
 /// Neovim answers requests while it is still loading its configuration.
 const ANNOUNCE_READY: &str = "autocmd VimEnter * call rpcnotify(1, 'zaseo', 'ready')";
@@ -213,6 +214,7 @@ impl Session {
                     PlaceList::Symbols => (SYMBOLS, String::new()),
                     PlaceList::WorkspaceSymbols { query } => (WORKSPACE_SYMBOLS, query),
                     PlaceList::Problems => (PROBLEMS, String::new()),
+                    PlaceList::References => (REFERENCES, String::new()),
                 };
                 let arguments = vec![kind.into(), query.into()];
                 self.call("list_places", arguments, Question::Nothing);
@@ -452,6 +454,7 @@ fn places(details: &Value) -> Option<Event> {
             query: text(field(details, "query"))?.to_string(),
         },
         PROBLEMS => PlaceList::Problems,
+        REFERENCES => PlaceList::References,
         _ => return None,
     };
     let places = field(details, "places").and_then(Value::as_array);

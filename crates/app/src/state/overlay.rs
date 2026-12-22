@@ -1,7 +1,7 @@
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use zaseo_editor::Position;
-use zaseo_repo::StatusEntry;
+use zaseo_repo::{ReplaceTarget, StatusEntry};
 
 use super::list::ListCursor;
 use super::text_area::TextArea;
@@ -26,6 +26,7 @@ pub struct Confirm {
 pub enum Confirmed {
     Quit,
     TrashEntry(String),
+    Replace(ReplaceTarget),
     Restore(StatusEntry),
     ArchiveChat(String),
     ArchiveWorkspace(String),
@@ -91,6 +92,7 @@ pub enum PickerKind {
     WorkspaceSymbols,
     Line,
     Problems,
+    References,
 }
 
 impl PickerKind {
@@ -107,7 +109,7 @@ impl PickerKind {
             Self::Symbols => "@",
             Self::WorkspaceSymbols => "#",
             Self::Line => ":",
-            Self::Choice | Self::Files | Self::Problems => "",
+            Self::Choice | Self::Files | Self::Problems | Self::References => "",
         }
     }
 
@@ -120,6 +122,7 @@ impl PickerKind {
             Self::WorkspaceSymbols => "Go to symbol in the project",
             Self::Line => "Go to line",
             Self::Problems => "Problems in open files",
+            Self::References => "References",
         }
     }
 }
@@ -166,7 +169,10 @@ impl Picker {
 
     /// What the text now asks for.
     pub fn kind_for_query(&self) -> PickerKind {
-        if matches!(self.kind, PickerKind::Choice | PickerKind::Problems) {
+        if matches!(
+            self.kind,
+            PickerKind::Choice | PickerKind::Problems | PickerKind::References
+        ) {
             return self.kind;
         }
         let text = self.query.text();

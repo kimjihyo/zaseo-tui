@@ -199,7 +199,9 @@ end
 M.go_to_definition = definition("definition")
 M.go_to_type_definition = definition("typeDefinition")
 M.go_to_implementation = definition("implementation")
-M.find_references = lsp("references", { includeDeclaration = false })
+M.find_references = function()
+  require("zaseo.bridge").list_places("references", "")
+end
 M.show_hover = lsp("hover")
 M.show_signature = lsp("signature_help")
 M.rename_symbol = lsp("rename")

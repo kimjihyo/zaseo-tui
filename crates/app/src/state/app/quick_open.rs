@@ -132,7 +132,7 @@ impl App {
                     picker.set_items(Vec::new());
                 }
             }
-            PickerKind::Choice => {}
+            PickerKind::Choice | PickerKind::References => {}
         }
         self.overlay = Some(Overlay::Picker(picker));
     }
@@ -188,7 +188,12 @@ impl App {
             PlaceList::Symbols => PickerKind::Symbols,
             PlaceList::WorkspaceSymbols { .. } => PickerKind::WorkspaceSymbols,
             PlaceList::Problems => PickerKind::Problems,
+            PlaceList::References => PickerKind::References,
         };
+        if kind == PickerKind::References && self.overlay.is_none() {
+            let picker = Picker::quick_open(kind, TextArea::default());
+            self.overlay = Some(Overlay::Picker(picker));
+        }
         let Some(picker) = self.shown_picker(kind) else {
             return;
         };

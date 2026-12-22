@@ -21,8 +21,8 @@ expression: screen.draw()
 │    │  15   ctrl-a g, ctrl-G              Git panel                                          │    │
 │    │  16   ctrl-a r                      Pull request panel                                 │    │
 │    │  17   ctrl-a /, cmd-F               Search the project                                 │    │
-│────│  18   cmd-0                         Go to the panel                                    │    │
-│ Mes│  19   ctrl-cmd-i                    Go to the chat                                     │    │
+│────│  18   ctrl-a H, cmd-H               Replace in the project                             │    │
+│ Mes│  19   cmd-0                         Go to the panel                                    │    │
 │ Def└────────────────────────────────────────────────────────────────────────────────────────┘    │
 └────────────────────────────────────────┘└────────────────────────────────────────────────────────┘
  list chat panel editor term │ alpha                                                  ctrl-a ? help

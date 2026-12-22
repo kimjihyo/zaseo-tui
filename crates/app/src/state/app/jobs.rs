@@ -100,6 +100,7 @@ impl App {
             Outcome::Search { generation, result } => {
                 self.root.search.finish(generation, result);
             }
+            Outcome::Replaced(count) => self.finish_replacing(count),
             Outcome::PullRequest(overview) => self.root.pull_request.set_overview(overview),
             Outcome::PullRequestFiles { number, files } => self.take_review_files(number, files),
             Outcome::Committed => {
@@ -117,7 +118,7 @@ impl App {
         }
     }
 
-    fn refresh_shown_files(&mut self) {
+    pub(super) fn refresh_shown_files(&mut self) {
         let path = self.root_path.clone();
         self.refresh_files(&path);
     }

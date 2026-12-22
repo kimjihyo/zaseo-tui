@@ -30,13 +30,33 @@ Paseo 데몬이 꺼져 있으면 켜고, 종료해도 데몬은 그대로 둬요
 
 - 이동: `ctrl-a h/j/k/l`로 옆 칸, `ctrl-a z`로 이 칸만 크게
 - 패널: `ctrl-a e` 프로젝트, `ctrl-a g` Git, `ctrl-a r` PR, `ctrl-a /` 검색
-- 파일 찾기: `ctrl-a p`
+- 파일 찾기: `cmd-p` 또는 `ctrl-a p`
+- 명령 찾기: `cmd-shift-p` 또는 `ctrl-a :`
 - 터미널: `ctrl-a t`
 - 종료: `ctrl-a q`
 
 목록에서는 Vim처럼 움직여요. `5j`, `gg`, `G`, `ctrl-d`가 되고 줄 번호는 상대 번호예요. 한글 입력 상태에서도 단축키가 먹어요.
 
-`cmd` 단축키는 터미널이 넘겨줄 때만 돼요. 그래서 모든 기능에 `ctrl-a` 단축키가 따로 있어요.
+### 파일·명령 찾기
+
+`cmd-p`로 연 목록은 첫 글자에 따라 바뀌어요.
+
+- `>` 명령, `@` 이 파일의 심볼, `#` 프로젝트의 심볼, `:` 줄 번호
+- `main.rs:12`처럼 쓰면 그 줄로 열려요.
+
+단축키가 있는 기능은 `>` 목록에서도 이름으로 실행할 수 있어요.
+
+### VS Code 단축키
+
+`cmd-d` 다음 같은 단어 선택, `cmd-/` 주석, `alt-up` 줄 옮기기, `f12` 정의로 가기처럼 VS Code의 기본 단축키가 에디터에서 돼요. 이미 다른 뜻으로 쓰는 키만 달라요.
+
+- `ctrl-g`는 Git 패널이라서 줄로 가기는 `cmd-k g`예요.
+
+`cmd` 단축키는 iTerm2에서 돼요. 처음 실행하면 iTerm2가 키 설정을 바꿔도 되는지 물어요. **Allow Always**를 누르세요. zaseo가 켜진 세션에만 적용되고, 종료하면 풀려요.
+
+- zaseo 안에서는 `cmd-t`, `cmd-w`, `cmd-n`, `ctrl-tab`처럼 iTerm2가 쓰던 키도 zaseo로 와요. iTerm2에 돌려주려면 아래 설정의 `left_to_terminal`에 적어요.
+- `cmd-1`~`cmd-9`, `cmd-v`, `cmd-q`, `cmd-h`, `cmd-m`은 언제나 iTerm2나 macOS가 처리해요.
+- 다른 터미널이나 tmux 안에서는 `cmd` 키가 오지 않을 수 있어요. 그때는 `ctrl-a :`로 명령을 찾아 쓰세요.
 
 ## 설정
 
@@ -54,6 +74,9 @@ has_language_servers = true
 
 [terminal]
 # shell = "/bin/zsh"
+
+[keys]
+left_to_terminal = []   # 예: ["cmd-t", "cmd-w"]
 ```
 
 에디터에 내 설정을 더하려면 `~/.config/zaseo/nvim/init.lua`에 쓰면 돼요. 기본 설정 다음에 읽어요.

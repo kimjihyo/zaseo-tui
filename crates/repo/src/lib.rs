@@ -26,6 +26,8 @@ pub use pull_request::{
     CheckCounts, PullRequest, PullRequestOverview, Stack, StackBranch, StackCommand, load_overview,
     load_pull_request_files, run_stack_command,
 };
-pub use search::{Cancel, FileMatches, LineMatch, SearchOptions, SearchResults, search};
+pub use search::{
+    Cancel, FileMatches, LineMatch, ReplaceTarget, SearchOptions, SearchResults, replace, search,
+};
 pub use status::{Change, Staging, Status, StatusEntry, load_status};
 pub use watch::{Watcher, watch};

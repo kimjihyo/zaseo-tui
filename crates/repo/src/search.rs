@@ -3,9 +3,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
-use grep_matcher::Matcher as _;
+use grep_matcher::{Captures as _, Matcher as _};
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::sinks::Lossy;
 use grep_searcher::{BinaryDetection, SearcherBuilder};
@@ -66,13 +66,7 @@ pub fn search(root: &Path, options: &SearchOptions, cancel: &Cancel) -> Result<S
     if options.query.is_empty() {
         return Ok(SearchResults::default());
     }
-    let matcher = RegexMatcherBuilder::new()
-        .case_insensitive(!options.is_case_sensitive)
-        .word(options.is_whole_word)
-        .fixed_strings(!options.is_regex)
-        .line_terminator(Some(b'\n'))
-        .build(&options.query)
-        .context("reading the search pattern")?;
+    let matcher = matcher(options)?;
     let include = glob_set(&options.include)?;
     let exclude = glob_set(&options.exclude)?;
     let found = Mutex::new(Vec::new());
@@ -123,6 +117,104 @@ pub fn search(root: &Path, options: &SearchOptions, cancel: &Cancel) -> Result<S
         files,
         is_limited: line_count.into_inner() >= MAX_MATCHED_LINES,
     })
+}
+
+fn matcher(options: &SearchOptions) -> Result<RegexMatcher> {
+    RegexMatcherBuilder::new()
+        .case_insensitive(!options.is_case_sensitive)
+        .word(options.is_whole_word)
+        .fixed_strings(!options.is_regex)
+        .line_terminator(Some(b'\n'))
+        .build(&options.query)
+        .context("reading the search pattern")
+}
+
+/// What to replace in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplaceTarget {
+    Files(Vec<String>),
+    /// A line as the search found it.
+    Line {
+        path: String,
+        line: LineMatch,
+    },
+}
+
+/// Replaces every match and returns how many there were. In a regular
+/// expression's replacement `$1` and `${name}` stand for its groups.
+pub fn replace(
+    root: &Path,
+    options: &SearchOptions,
+    replacement: &str,
+    target: &ReplaceTarget,
+) -> Result<usize> {
+    if options.query.is_empty() {
+        return Ok(0);
+    }
+    let matcher = matcher(options)?;
+    let (paths, only) = match target {
+        ReplaceTarget::Files(paths) => (paths.as_slice(), None),
+        ReplaceTarget::Line { path, line } => (std::slice::from_ref(path), Some(line)),
+    };
+    let mut count = 0;
+    for path in paths {
+        let file = root.join(path);
+        let before = std::fs::read(&file).with_context(|| format!("reading {path}"))?;
+        let mut after = Vec::with_capacity(before.len());
+        let mut count_in_file = 0;
+        for (number, whole) in (1..).zip(before.split_inclusive(|byte| *byte == b'\n')) {
+            let (text, ending) = split_ending(whole);
+            if only.is_some_and(|only| only.line != number) {
+                after.extend_from_slice(whole);
+                continue;
+            }
+            if let Some(only) = only {
+                let is_same = String::from_utf8_lossy(text).starts_with(&only.text);
+                ensure!(is_same, "{path} changed since the search");
+            }
+            let replaced = replace_line(&matcher, options, text, replacement, &mut after)?;
+            count_in_file += replaced;
+            after.extend_from_slice(ending);
+        }
+        if count_in_file > 0 {
+            std::fs::write(&file, after).with_context(|| format!("writing {path}"))?;
+        }
+        count += count_in_file;
+    }
+    Ok(count)
+}
+
+fn split_ending(line: &[u8]) -> (&[u8], &[u8]) {
+    let length = if line.ends_with(b"\r\n") {
+        line.len() - 2
+    } else if line.ends_with(b"\n") {
+        line.len() - 1
+    } else {
+        line.len()
+    };
+    line.split_at(length)
+}
+
+fn replace_line(
+    matcher: &RegexMatcher,
+    options: &SearchOptions,
+    line: &[u8],
+    replacement: &str,
+    output: &mut Vec<u8>,
+) -> Result<usize> {
+    let mut count = 0;
+    let mut captures = matcher.new_captures()?;
+    matcher.replace_with_captures(line, &mut captures, output, |captures, output| {
+        count += 1;
+        if options.is_regex {
+            let index = |name: &str| matcher.capture_index(name);
+            captures.interpolate(index, line, replacement.as_bytes(), output);
+        } else {
+            output.extend_from_slice(replacement.as_bytes());
+        }
+        true
+    })?;
+    Ok(count)
 }
 
 fn search_file(path: &Path, matcher: &RegexMatcher, line_count: &AtomicUsize) -> Vec<LineMatch> {
@@ -217,6 +309,54 @@ mod tests {
             query: query.into(),
             ..SearchOptions::default()
         }
+    }
+
+    #[test]
+    fn it_replaces_every_match_and_keeps_the_rest_as_it_is() {
+        let repo = TestRepo::new();
+        repo.write("a.txt", "one One\r\nnone\n\none");
+        repo.write("b.txt", "one\n");
+        let files = ReplaceTarget::Files(vec!["a.txt".into()]);
+        let options = SearchOptions {
+            is_whole_word: true,
+            ..query("one")
+        };
+        let count = replace(repo.path(), &options, "$1", &files).unwrap();
+        assert_eq!(count, 3);
+        assert_eq!(repo.read("a.txt"), "$1 $1\r\nnone\n\n$1");
+        assert_eq!(repo.read("b.txt"), "one\n");
+    }
+
+    #[test]
+    fn a_replacement_can_use_the_groups_of_a_regular_expression() {
+        let repo = TestRepo::new();
+        repo.write("a.txt", "get(key)\n");
+        let files = ReplaceTarget::Files(vec!["a.txt".into()]);
+        let options = SearchOptions {
+            is_regex: true,
+            ..query(r"get\((\w+)\)")
+        };
+        replace(repo.path(), &options, "map[$1]", &files).unwrap();
+        assert_eq!(repo.read("a.txt"), "map[key]\n");
+    }
+
+    #[test]
+    fn one_line_is_replaced_only_if_it_is_still_the_same() {
+        let repo = TestRepo::new();
+        repo.write("a.txt", "one\none\n");
+        let line = ReplaceTarget::Line {
+            path: "a.txt".into(),
+            line: LineMatch {
+                line: 2,
+                text: "one".into(),
+                highlights: Vec::new(),
+            },
+        };
+        let replace_it = || replace(repo.path(), &query("one"), "two", &line);
+        assert_eq!(replace_it().unwrap(), 1);
+        assert_eq!(repo.read("a.txt"), "one\ntwo\n");
+        assert!(replace_it().is_err());
+        assert_eq!(repo.read("a.txt"), "one\ntwo\n");
     }
 
     #[test]

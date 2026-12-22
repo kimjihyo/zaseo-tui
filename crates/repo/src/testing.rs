@@ -48,6 +48,10 @@ impl TestRepo {
         std::fs::write(path, content).expect("writing a file");
     }
 
+    pub fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.path.join(path)).expect("reading a file")
+    }
+
     pub fn git(&self, args: &[&str]) -> String {
         let output = Command::new("git")
             .args(args)

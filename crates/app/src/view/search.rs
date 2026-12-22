@@ -15,7 +15,16 @@ use crate::state::search::{Field, SearchPanel, SearchRow, Toggle, preview};
 const LABEL_WIDTH: u16 = 9;
 
 pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect) {
-    let [query, toggles, include, exclude, status, results] = Layout::vertical([
+    let [
+        query,
+        toggles,
+        replacement,
+        include,
+        exclude,
+        status,
+        results,
+    ] = Layout::vertical([
+        Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
@@ -24,7 +33,7 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect) {
         Constraint::Min(0),
     ])
     .areas(area);
-    let fields = [query, include, exclude];
+    let fields = [query, replacement, include, exclude];
     for (field, area) in Field::ALL.into_iter().zip(fields) {
         draw_field(app, frame, area, field);
     }

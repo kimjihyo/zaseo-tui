@@ -9,8 +9,8 @@ use zaseo_editor::{
 use zaseo_paseo::{Event as PaseoEvent, Page, PermissionResponse, Request};
 use zaseo_repo::{
     Change, ChangedFile, Commit, DiffLine, DiffLineKind, Entry, FileDiff, FileMatches, GraphRow,
-    History, LineMatch, PullRequest, PullRequestOverview, SearchResults, Staging, Status,
-    StatusEntry,
+    History, LineMatch, PullRequest, PullRequestOverview, ReplaceTarget, SearchResults, Staging,
+    Status, StatusEntry,
 };
 
 use super::*;
@@ -654,6 +654,87 @@ fn search_waits_for_typing_to_pause_then_previews_and_opens() {
     assert_eq!(driver.focus(), Focus::Editor);
 }
 
+fn found_lines(driver: &mut Driver, numbers: &[u32]) {
+    let lines = numbers
+        .iter()
+        .map(|number| LineMatch {
+            line: *number,
+            text: "a needle".into(),
+            highlights: vec![2..8],
+        })
+        .collect();
+    let generation = jobs(&driver.effects)
+        .iter()
+        .find_map(|job| match job {
+            Job::Search { generation, .. } => Some(*generation),
+            _ => None,
+        })
+        .unwrap();
+    driver.finish(Outcome::Search {
+        generation,
+        result: Ok(SearchResults {
+            files: vec![FileMatches {
+                path: "a.rs".into(),
+                lines,
+            }],
+            is_limited: false,
+        }),
+    });
+}
+
+#[test]
+fn matches_are_replaced_by_line_or_all_at_once_after_asking() {
+    let mut driver = Driver::connected();
+    driver.press("cmd-H");
+    driver.type_text("needle");
+    let generation = driver.app.root.search.begin();
+    driver.send(Event::Timer(Timer::Search(generation)));
+    found_lines(&mut driver, &[3, 5]);
+    driver.press("cmd-H");
+    driver.effects.clear();
+    driver.type_text("pin");
+    assert_eq!(driver.effects, [], "typing a replacement searches nothing");
+
+    let replaced = |effects: &[Effect]| {
+        jobs(effects).into_iter().find_map(|job| match job {
+            Job::Replace {
+                target,
+                replacement,
+                ..
+            } => Some((target, replacement)),
+            _ => None,
+        })
+    };
+    let effects = driver.press("esc j j r");
+    let Some((ReplaceTarget::Line { path, line }, replacement)) = replaced(&effects) else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(
+        (path.as_str(), line.line, replacement.as_str()),
+        ("a.rs", 5, "pin")
+    );
+    driver.finish(Outcome::Replaced(1));
+    found_lines(&mut driver, &[3]);
+    assert_eq!(driver.app.root.search.cursor.selected(), 1);
+
+    assert_eq!(replaced(&driver.press("R")), None);
+    let files = ReplaceTarget::Files(vec!["a.rs".into()]);
+    assert_eq!(replaced(&driver.press("y")), Some((files, "pin".into())));
+}
+
+#[test]
+fn nothing_is_replaced_while_files_are_unsaved() {
+    let mut driver = Driver::connected();
+    driver.press("cmd-H");
+    driver.type_text("needle");
+    let generation = driver.app.root.search.begin();
+    driver.send(Event::Timer(Timer::Search(generation)));
+    found_lines(&mut driver, &[3]);
+    driver.editor(EditorEvent::UnsavedCount(1));
+    driver.press("esc R");
+    assert_eq!(driver.app.overlay, None);
+}
+
 #[test]
 fn a_pull_request_opens_into_its_files_inside_the_app() {
     let mut driver = Driver::connected();
@@ -861,6 +942,19 @@ fn symbols_of_an_older_search_are_not_shown() {
         let expected: &[&str] = if query == "dr" { &["draw"] } else { &[] };
         assert_eq!(labels(&driver), expected);
     }
+}
+
+#[test]
+fn references_open_in_a_list() {
+    let mut driver = Driver::connected();
+    show_file(&mut driver, "src/main.rs");
+    driver.editor(EditorEvent::Places {
+        list: PlaceList::References,
+        places: vec![place("draw();", 4), place("draw(1);", 8)],
+    });
+    assert_eq!(labels(&driver), ["draw();", "draw(1);"]);
+    let effects = driver.press("down enter");
+    assert_eq!(opened(&effects), [("src/a.rs".into(), false)]);
 }
 
 #[test]

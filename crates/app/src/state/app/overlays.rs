@@ -108,6 +108,7 @@ impl App {
         match confirmed {
             Confirmed::Quit => self.effects.push(Effect::Quit),
             Confirmed::TrashEntry(path) => self.start_job(Job::TrashEntry { path }),
+            Confirmed::Replace(target) => self.replace(target),
             Confirmed::Restore(entry) => self.start_job(Job::Restore(entry)),
             Confirmed::ArchiveChat(agent_id) => {
                 self.ask_daemon(Request::ArchiveAgent { agent_id });

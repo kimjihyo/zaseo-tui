@@ -17,16 +17,18 @@ pub enum Toggle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Query,
+    Replacement,
     Include,
     Exclude,
 }
 
 impl Field {
-    pub const ALL: [Self; 3] = [Self::Query, Self::Include, Self::Exclude];
+    pub const ALL: [Self; 4] = [Self::Query, Self::Replacement, Self::Include, Self::Exclude];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Query => "Search",
+            Self::Replacement => "Replace",
             Self::Include => "Include",
             Self::Exclude => "Exclude",
         }
@@ -48,6 +50,7 @@ pub enum SearchRow<'a> {
 #[derive(Debug, Clone, Default)]
 pub struct SearchPanel {
     pub query: TextArea,
+    pub replacement: TextArea,
     pub include: TextArea,
     pub exclude: TextArea,
     /// The field being edited; the results have the keyboard otherwise.
@@ -59,6 +62,8 @@ pub struct SearchPanel {
     /// Tells the answer to the latest search from late ones.
     generation: u64,
     pub is_searching: bool,
+    /// The search runs again after a replacement, so the cursor stays.
+    keeps_place: bool,
     results: SearchResults,
     pub error: Option<String>,
     collapsed: HashSet<String>,
@@ -69,6 +74,7 @@ impl SearchPanel {
     pub fn field(&self, field: Field) -> &TextArea {
         match field {
             Field::Query => &self.query,
+            Field::Replacement => &self.replacement,
             Field::Include => &self.include,
             Field::Exclude => &self.exclude,
         }
@@ -77,6 +83,7 @@ impl SearchPanel {
     pub fn field_mut(&mut self, field: Field) -> &mut TextArea {
         match field {
             Field::Query => &mut self.query,
+            Field::Replacement => &mut self.replacement,
             Field::Include => &mut self.include,
             Field::Exclude => &mut self.exclude,
         }
@@ -113,12 +120,20 @@ impl SearchPanel {
     /// Starts over with what is typed now. Returns the search's generation.
     pub fn begin(&mut self) -> u64 {
         self.generation += 1;
+        self.keeps_place = false;
         self.is_searching = !self.query.text().is_empty();
         if !self.is_searching {
             self.results = SearchResults::default();
             self.error = None;
         }
         self.generation
+    }
+
+    /// Looks again for the same after some of it was replaced.
+    pub fn begin_again(&mut self) -> u64 {
+        let generation = self.begin();
+        self.keeps_place = true;
+        generation
     }
 
     pub fn is_current(&self, generation: u64) -> bool {
@@ -142,12 +157,16 @@ impl SearchPanel {
             return;
         }
         self.is_searching = false;
-        self.collapsed.clear();
-        self.cursor.select(0);
+        if !std::mem::take(&mut self.keeps_place) {
+            self.collapsed.clear();
+            self.cursor.select(0);
+        }
         match result {
             Ok(results) => {
                 self.results = results;
                 self.error = None;
+                let last = self.rows().len().saturating_sub(1);
+                self.cursor.select(self.cursor.selected().min(last));
             }
             Err(error) => {
                 self.results = SearchResults::default();
@@ -162,6 +181,14 @@ impl SearchPanel {
 
     pub fn file_count(&self) -> usize {
         self.results.files.len()
+    }
+
+    pub fn paths(&self) -> Vec<String> {
+        self.results
+            .files
+            .iter()
+            .map(|file| file.path.clone())
+            .collect()
     }
 
     pub fn is_limited(&self) -> bool {
@@ -327,8 +354,8 @@ mod tests {
     fn fields_go_around() {
         let mut search = SearchPanel::default();
         search.move_field(1);
-        assert_eq!(search.editing, Some(Field::Include));
-        search.move_field(2);
+        assert_eq!(search.editing, Some(Field::Replacement));
+        search.move_field(3);
         assert_eq!(search.editing, Some(Field::Query));
     }
 }

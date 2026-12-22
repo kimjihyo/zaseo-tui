@@ -73,6 +73,9 @@ pub enum PlaceList {
     WorkspaceSymbols { query: String },
     /// What language servers complain about in the open files.
     Problems,
+    /// Where the symbol under the cursor is used. It arrives when the user
+    /// asks for it in Neovim.
+    References,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

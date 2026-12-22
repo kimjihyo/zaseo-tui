@@ -4,8 +4,8 @@ use std::time::Duration;
 use zaseo_editor::Command as EditorCommand;
 use zaseo_paseo::Request;
 use zaseo_repo::{
-    ChangedFile, Entry, FileDiff, History, PullRequestOverview, SearchOptions, SearchResults,
-    StackCommand, Status, StatusEntry,
+    ChangedFile, Entry, FileDiff, History, PullRequestOverview, ReplaceTarget, SearchOptions,
+    SearchResults, StackCommand, Status, StatusEntry,
 };
 
 use super::event::Timer;
@@ -134,6 +134,11 @@ pub enum Job {
         generation: u64,
         options: SearchOptions,
     },
+    Replace {
+        options: SearchOptions,
+        replacement: String,
+        target: ReplaceTarget,
+    },
     LoadPullRequest,
     LoadPullRequestFiles {
         number: u64,
@@ -171,6 +176,8 @@ pub enum Outcome {
         generation: u64,
         result: Result<SearchResults, String>,
     },
+    /// How many matches a replacement took the place of.
+    Replaced(usize),
     PullRequest(Result<PullRequestOverview, String>),
     PullRequestFiles {
         number: u64,

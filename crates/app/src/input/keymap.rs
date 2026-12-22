@@ -107,6 +107,7 @@ pub const BINDINGS: &[Binding] = &[
     bind(Context::Global, "ctrl-a g, ctrl-G", ShowPanel(Panel::Git), "Git panel"),
     bind(Context::Global, "ctrl-a r", ShowPanel(Panel::PullRequest), "Pull request panel"),
     bind(Context::Global, "ctrl-a /, cmd-F", ShowPanel(Panel::Search), "Search the project"),
+    bind(Context::Global, "ctrl-a H, cmd-H", ReplaceInProject, "Replace in the project"),
     bind(Context::Global, "cmd-0", FocusPane(Pane::Panel), "Go to the panel"),
     bind(Context::Global, "ctrl-cmd-i", FocusPane(Pane::Chat), "Go to the chat"),
     bind(Context::Global, "ctrl-a p, cmd-p", FindFile, "Find a file by name"),
@@ -279,6 +280,8 @@ pub const BINDINGS: &[Binding] = &[
 
     bind(Context::Search, "o, enter", OpenRow, "Open the match"),
     bind(Context::Search, "i, /", FocusQuery, "Edit the search"),
+    bind(Context::Search, "r", ReplaceSelected, "Replace in the line or file"),
+    bind(Context::Search, "R, cmd-alt-enter", ReplaceAll, "Replace in every file found"),
     bind(Context::Search, "l, right", ExpandRow, "Expand"),
     bind(Context::Search, "h, left", CollapseRow, "Collapse, or go to the file"),
     bind(Context::Search, "alt-c, cmd-alt-c", ToggleSearch(Toggle::CaseSensitive), "Match case"),
@@ -287,6 +290,7 @@ pub const BINDINGS: &[Binding] = &[
     bind(Context::Search, "alt-i", ToggleSearch(Toggle::Ignored), "Include ignored files"),
 
     bind(Context::SearchField, "enter, esc", LeaveField, "Go to the results"),
+    bind(Context::SearchField, "cmd-alt-enter", ReplaceAll, "Replace in every file found"),
     bind(Context::SearchField, "tab, down", NextField, "Next field"),
     bind(Context::SearchField, "shift-tab, up", PreviousField, "Previous field"),
     bind(Context::SearchField, "alt-c, cmd-alt-c", ToggleSearch(Toggle::CaseSensitive), "Match case"),
