@@ -19,6 +19,17 @@ pub enum ChatId {
     New {
         workspace_id: String,
     },
+    /// The first chat of a workspace that is made with its first message.
+    NewWorkspace,
+}
+
+impl ChatId {
+    pub fn agent_id(&self) -> Option<&str> {
+        match self {
+            Self::Agent(id) => Some(id),
+            Self::New { .. } | Self::NewWorkspace => None,
+        }
+    }
 }
 
 /// How the next new chat runs, taken from the last choices.
@@ -42,9 +53,9 @@ impl Default for ChatSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Starting {
-    workspace_id: String,
-    message: String,
+pub struct Starting {
+    pub chat: ChatId,
+    pub message: String,
 }
 
 /// Where the last draw put the text of the input.
@@ -192,6 +203,13 @@ impl Chats {
         self.drafts.entry(chat.clone()).or_default()
     }
 
+    /// Takes along what was written while the chat it goes to was being made.
+    pub fn move_draft(&mut self, from: &ChatId, to: &ChatId) {
+        if let Some(draft) = self.drafts.remove(from) {
+            self.drafts.insert(to.clone(), draft);
+        }
+    }
+
     pub fn scroll_mut(&mut self, chat: &ChatId) -> &mut Scroll {
         self.scrolls.entry(chat.clone()).or_default()
     }
@@ -235,17 +253,15 @@ impl Chats {
     }
 
     pub fn provider(&self, chat: &ChatId) -> &str {
-        match chat {
-            ChatId::Agent(id) => self.agent(id).map(|agent| agent.provider.as_str()),
-            ChatId::New { .. } => None,
-        }
-        .unwrap_or(&self.settings.provider)
+        chat.agent_id()
+            .and_then(|id| self.agent(id))
+            .map_or(&self.settings.provider, |agent| &agent.provider)
     }
 
     fn model_id(&self, chat: &ChatId) -> Option<&str> {
         match chat {
             ChatId::Agent(id) => self.agent(id)?.model.as_deref(),
-            ChatId::New { .. } => self.settings.model.as_deref(),
+            ChatId::New { .. } | ChatId::NewWorkspace => self.settings.model.as_deref(),
         }
     }
 
@@ -273,7 +289,7 @@ impl Chats {
     pub fn thinking(&self, chat: &ChatId) -> Option<&SelectOption> {
         let id = match chat {
             ChatId::Agent(id) => self.agent(id)?.effective_thinking_option_id.as_deref(),
-            ChatId::New { .. } => self.settings.thinking.as_deref(),
+            ChatId::New { .. } | ChatId::NewWorkspace => self.settings.thinking.as_deref(),
         };
         let options = self.thinking_options(chat);
         match id {
@@ -286,10 +302,7 @@ impl Chats {
     /// its provider, since the daemon only lists them for running ones.
     pub fn modes(&self, chat: &ChatId) -> &[SelectOption] {
         let provider = self.provider(chat);
-        let own = match chat {
-            ChatId::Agent(id) => self.agent(id),
-            ChatId::New { .. } => None,
-        };
+        let own = chat.agent_id().and_then(|id| self.agent(id));
         own.or_else(|| {
             self.agents
                 .iter()
@@ -303,7 +316,7 @@ impl Chats {
     pub fn mode(&self, chat: &ChatId) -> Option<&SelectOption> {
         let id = match chat {
             ChatId::Agent(id) => self.agent(id)?.current_mode_id.as_deref(),
-            ChatId::New { .. } => self.settings.mode.as_deref(),
+            ChatId::New { .. } | ChatId::NewWorkspace => self.settings.mode.as_deref(),
         };
         let modes = self.modes(chat);
         match id {
@@ -315,21 +328,19 @@ impl Chats {
     pub fn is_running(&self, chat: &ChatId) -> bool {
         match chat {
             ChatId::Agent(id) => self.agent(id).is_some_and(Agent::is_running),
-            ChatId::New { workspace_id } => self
+            ChatId::New { .. } | ChatId::NewWorkspace => self
                 .starting
                 .as_ref()
-                .is_some_and(|starting| starting.workspace_id == *workspace_id),
+                .is_some_and(|starting| starting.chat == *chat),
         }
     }
 
     /// Whether the agent is busy rather than waiting for an answer.
     pub fn is_working(&self, chat: &ChatId) -> bool {
-        let is_waiting = match chat {
-            ChatId::Agent(id) => self
-                .agent(id)
-                .is_some_and(|agent| !agent.pending_permissions.is_empty()),
-            ChatId::New { .. } => false,
-        };
+        let is_waiting = chat
+            .agent_id()
+            .and_then(|id| self.agent(id))
+            .is_some_and(|agent| !agent.pending_permissions.is_empty());
         self.is_running(chat) && !is_waiting
     }
 
@@ -348,40 +359,35 @@ impl Chats {
                 .any(|agent| agent.background_work.running() > 0)
     }
 
-    /// Starts a chat. Its first message waits until the daemon created it.
-    pub fn start(
-        &mut self,
-        workspace_id: &str,
-        directory: &str,
-        message: String,
-    ) -> Option<NewAgent> {
+    /// Notes the first message of a chat until there is one to send it to, and
+    /// says whether it could: only one chat starts at a time.
+    pub fn start(&mut self, chat: ChatId, message: String) -> bool {
         if self.starting.is_some() {
-            return None;
+            return false;
         }
-        self.starting = Some(Starting {
-            workspace_id: workspace_id.to_string(),
-            message,
-        });
-        Some(NewAgent {
+        self.starting = Some(Starting { chat, message });
+        true
+    }
+
+    pub fn new_agent(&self, workspace_id: String, directory: String) -> NewAgent {
+        NewAgent {
             provider: self.settings.provider.clone(),
-            cwd: directory.to_string(),
-            workspace_id: workspace_id.to_string(),
+            cwd: directory,
+            workspace_id,
             model: self.settings.model.clone(),
             mode_id: self.settings.mode.clone(),
             thinking_option_id: self.settings.thinking.clone(),
-        })
+        }
     }
 
-    /// The workspace and first message of the chat that was just created.
-    pub fn take_started(&mut self) -> Option<(String, String)> {
-        let starting = self.starting.take()?;
-        Some((starting.workspace_id, starting.message))
+    pub fn take_started(&mut self) -> Option<Starting> {
+        self.starting.take()
     }
 
     /// Puts the message of a chat that couldn't start back in its draft.
     pub fn cancel_start(&mut self) {
-        if let Some((workspace_id, message)) = self.take_started() {
-            let draft = self.draft_mut(&ChatId::New { workspace_id });
+        if let Some(Starting { chat, message }) = self.take_started() {
+            let draft = self.draft_mut(&chat);
             if draft.is_blank() {
                 *draft = TextArea::with_text(message);
             }
@@ -390,13 +396,10 @@ impl Chats {
 
     /// Keeps the open form in step with what the shown chat asks for.
     pub fn sync_form(&mut self, chat: &ChatId) {
-        let request = match chat {
-            ChatId::Agent(id) => self
-                .agent(id)
-                .and_then(|agent| agent.pending_permissions.first())
-                .map(|permission| (id.clone(), permission.clone())),
-            ChatId::New { .. } => None,
-        };
+        let request = chat
+            .agent_id()
+            .and_then(|id| self.agent(id))
+            .and_then(|agent| Some((agent.id.clone(), agent.pending_permissions.first()?.clone())));
         let is_same = match (&self.form, &request) {
             (Some(form), Some((agent_id, permission))) => {
                 form.agent_id == *agent_id && form.permission.id == permission.id
@@ -459,8 +462,8 @@ mod tests {
     #[test]
     fn a_chat_that_cannot_start_gives_its_message_back() {
         let mut chats = Chats::default();
-        assert!(chats.start("w", "/", "hello".into()).is_some());
-        assert!(chats.start("w", "/", "again".into()).is_none());
+        assert!(chats.start(new(), "hello".into()));
+        assert!(!chats.start(ChatId::NewWorkspace, "again".into()));
         assert!(chats.is_running(&new()));
         chats.cancel_start();
         assert_eq!(chats.draft(&new()).unwrap().text(), "hello");

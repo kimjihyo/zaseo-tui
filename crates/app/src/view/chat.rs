@@ -67,9 +67,10 @@ impl HistoryCache {
 }
 
 pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut HistoryCache) {
-    let label = match app.workspaces.active() {
-        Some(workspace) => format!(" {} ", workspace.label()),
-        None => " Chat ".to_string(),
+    let label = match (&app.new_workspace, app.workspaces.active()) {
+        (Some(_), _) => " New workspace ".to_string(),
+        (None, Some(workspace)) => format!(" {} ", workspace.label()),
+        (None, None) => " Chat ".to_string(),
     };
     let title = Line::from(span(label, theme::TEXT));
     let area = draw_pane(app, frame, area, Focus::Composer, title);
@@ -131,6 +132,9 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut His
 }
 
 fn draw_tabs(app: &mut App, frame: &mut Frame, area: Rect, shown: &ChatId) {
+    if *shown == ChatId::NewWorkspace {
+        return;
+    }
     let workspace_id = match app.workspaces.active() {
         Some(workspace) => workspace.id.clone(),
         None => return,
@@ -144,10 +148,7 @@ fn draw_tabs(app: &mut App, frame: &mut Frame, area: Rect, shown: &ChatId) {
     let mut spans = Vec::new();
     let mut column = area.x;
     for tab in app.chats.tabs(&workspace_id) {
-        let agent = match &tab {
-            ChatId::Agent(id) => app.chats.agent(id),
-            ChatId::New { .. } => None,
-        };
+        let agent = tab.agent_id().and_then(|id| app.chats.agent(id));
         let (mark, color) = match agent {
             Some(agent) if !agent.pending_permissions.is_empty() => ("? ", theme::WARNING),
             Some(agent) if agent.is_running() => ("◌ ", theme::INFO),
@@ -217,12 +218,21 @@ fn draw_history(
         lines: places,
     };
     if is_empty {
+        let place = app.new_workspace.as_ref().map(|new| new.place.as_str());
         let hint = match chat {
-            ChatId::Agent(id) if app.chats.timeline(id).is_some() => "",
-            ChatId::Agent(_) => "Loading…",
-            ChatId::New { .. } => "Write a message to start a chat.",
+            ChatId::Agent(id) if app.chats.timeline(id).is_some() => String::new(),
+            ChatId::Agent(_) => "Loading…".to_string(),
+            ChatId::New { .. } => "Write a message to start a chat.".to_string(),
+            ChatId::NewWorkspace if app.chats.is_running(chat) => {
+                "Creating the workspace…".to_string()
+            }
+            ChatId::NewWorkspace => format!(
+                "In {}\n\nThe first message creates the workspace and gives it its name.\n\n\
+                 esc goes back",
+                place.unwrap_or_default()
+            ),
         };
-        super::list::draw_message(frame, area, hint);
+        super::list::draw_message(frame, area, &hint);
         return;
     }
     let selected = follow_selection(app, chat, &blocks);
@@ -463,10 +473,7 @@ fn find_line(blocks: &[Laid], line: ChatLine) -> usize {
 }
 
 fn lay_out(app: &App, chat: &ChatId, width: usize, cache: &mut HistoryCache) -> Vec<Laid> {
-    let timeline = match chat {
-        ChatId::Agent(id) => app.chats.timeline(id),
-        ChatId::New { .. } => None,
-    };
+    let timeline = chat.agent_id().and_then(|id| app.chats.timeline(id));
     let entries = timeline.map(|timeline| {
         let is_open = |id: &str| app.chats.is_fold_open(id);
         let is_running = app.chats.is_running(chat);
@@ -737,10 +744,7 @@ fn draw_settings(app: &App, frame: &mut Frame, area: Rect, chat: &ChatId) {
     if let Some(mode) = app.chats.mode(chat) {
         left.push(span(format!(" · {}", mode.label), theme::MUTED));
     }
-    let agent = match chat {
-        ChatId::Agent(id) => app.chats.agent(id),
-        ChatId::New { .. } => None,
-    };
+    let agent = chat.agent_id().and_then(|id| app.chats.agent(id));
     let background = agent
         .map(|agent| agent.background_work.running())
         .filter(|tasks| *tasks > 0)

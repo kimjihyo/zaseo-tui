@@ -16,7 +16,11 @@ impl App {
                 self.ask_daemon(Request::FetchWorkspaces { cursor: None });
                 self.ask_daemon(Request::FetchAgents { cursor: None });
             }
-            PaseoEvent::Disconnected { reason } => self.connection = Connection::Lost(reason),
+            PaseoEvent::Disconnected { reason } => {
+                self.connection = Connection::Lost(reason);
+                // The answer that a chat waits for won't come anymore.
+                self.chats.cancel_start();
+            }
             PaseoEvent::Workspaces(page) => {
                 let cursor = page.next_cursor.clone();
                 if self.workspaces.apply_page(page) {

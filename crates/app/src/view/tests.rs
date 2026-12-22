@@ -902,3 +902,16 @@ fn no_window_is_too_small_to_draw() {
         }
     }
 }
+
+#[test]
+fn a_new_workspace_waits_for_its_first_message() {
+    let mut screen = Screen::new(140, 24);
+    screen.driver.press("ctrl-a N enter enter enter");
+    let shown = screen.draw();
+    assert!(shown.contains("In Project on a new branch"), "{shown}");
+    assert!(shown.contains("esc goes back"), "{shown}");
+    screen.driver.type_text("hi");
+    screen.driver.press("enter");
+    let shown = screen.draw();
+    assert!(shown.contains("Creating the workspace…"), "{shown}");
+}

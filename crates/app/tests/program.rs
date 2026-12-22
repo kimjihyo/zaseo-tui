@@ -78,7 +78,7 @@ async fn a_dragged_border_is_where_it_was_left_in_the_next_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_new_workspace_shows_once_the_daemon_made_it() {
+async fn a_new_workspace_is_made_with_its_first_message() {
     let mut zaseo = Zaseo::start().await;
     zaseo.see("demo-chat").await;
     zaseo.type_text(&format!("{PREFIX}N"));
@@ -86,8 +86,11 @@ async fn a_new_workspace_shows_once_the_daemon_made_it() {
     zaseo.type_text("\r");
     zaseo.see("On a new branch").await;
     zaseo.type_text("\rfix-it\r");
+    zaseo.see("The first message creates").await;
+    zaseo.type_text("hello\r");
     let request = zaseo.daemon.next_request("workspace.create.request").await;
     assert_eq!(request["source"]["branchName"], "fix-it");
+    assert_eq!(request["firstAgentContext"]["prompt"], "hello");
     let directory = zaseo.home.path().join("fix-it");
     std::fs::create_dir(&directory).unwrap();
     let made = workspace("fix-space", directory.to_str().unwrap());
@@ -96,8 +99,6 @@ async fn a_new_workspace_shows_once_the_daemon_made_it() {
         "workspace.create.response",
         json!({"workspace": made, "setupTerminalId": null, "error": null}),
     );
-    zaseo.see("Write a message to start a chat.").await;
-    zaseo.type_text("hello\r");
     let request = zaseo.daemon.next_request("create_agent_request").await;
     assert_eq!(request["workspaceId"], "fix-space");
 }

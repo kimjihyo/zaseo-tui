@@ -26,6 +26,21 @@ pub struct NewAgent {
     pub thinking_option_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceSource {
+    Worktree {
+        project_id: String,
+        /// `None` to let the daemon name it after the first message.
+        branch: Option<String>,
+    },
+    /// A directory as it is, next to other workspaces that are there.
+    Directory {
+        path: String,
+        /// `None` to find or make the directory's project.
+        project_id: Option<String>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     FetchWorkspaces {
@@ -78,16 +93,10 @@ pub enum Request {
     ArchiveAgent {
         agent_id: String,
     },
-    CreateWorktree {
-        project_id: String,
-        /// `None` to let the daemon name it after the first message.
-        branch: Option<String>,
-    },
-    /// A workspace in a directory as it is, next to others that are there.
     CreateWorkspace {
-        directory: String,
-        /// `None` to find or make the directory's project.
-        project_id: Option<String>,
+        source: WorkspaceSource,
+        /// Only names the workspace. Its chat has to be made and told too.
+        first_message: String,
     },
     ArchiveWorkspace {
         workspace_id: String,
@@ -176,19 +185,13 @@ impl Request {
             }),
             Self::CreateAgent(agent) => create_agent(agent),
             Self::ArchiveAgent { agent_id } => to_agent("archive_agent_request", agent_id),
-            Self::CreateWorktree { project_id, branch } => create_workspace(
-                json!({"kind": "worktree", "projectId": project_id, "action": "branch-off"}),
-                "branchName",
-                branch.as_deref(),
-            ),
             Self::CreateWorkspace {
-                directory,
-                project_id,
-            } => create_workspace(
-                json!({"kind": "directory", "path": directory}),
-                "projectId",
-                project_id.as_deref(),
-            ),
+                source,
+                first_message,
+            } => json!({
+                "type": "workspace.create.request", "source": workspace_source(source),
+                "firstAgentContext": {"prompt": first_message},
+            }),
             Self::ArchiveWorkspace { workspace_id } => {
                 json!({"type": "archive_workspace_request", "workspaceId": workspace_id})
             }
@@ -204,11 +207,23 @@ fn to_agent(kind: &str, agent_id: &str) -> Value {
     json!({"type": kind, "agentId": agent_id})
 }
 
-fn create_workspace(mut source: Value, key: &str, value: Option<&str>) -> Value {
-    if let (Some(source), Some(value)) = (source.as_object_mut(), value) {
-        source.insert(key.into(), value.into());
+fn workspace_source(source: &WorkspaceSource) -> Value {
+    let (mut fields, key, value) = match source {
+        WorkspaceSource::Worktree { project_id, branch } => (
+            json!({"kind": "worktree", "projectId": project_id, "action": "branch-off"}),
+            "branchName",
+            branch,
+        ),
+        WorkspaceSource::Directory { path, project_id } => (
+            json!({"kind": "directory", "path": path}),
+            "projectId",
+            project_id,
+        ),
+    };
+    if let (Some(fields), Some(value)) = (fields.as_object_mut(), value) {
+        fields.insert(key.into(), value.as_str().into());
     }
-    json!({"type": "workspace.create.request", "source": source})
+    fields
 }
 
 fn directory(kind: &str, cursor: &Option<String>, scope: Option<&str>) -> Value {
@@ -312,19 +327,29 @@ mod tests {
 
     #[test]
     fn a_new_workspace_leaves_unset_choices_to_the_daemon() {
-        let source = |request: Request| request.to_message("r1")["source"].clone();
+        let message = |source: WorkspaceSource| {
+            let first_message = "fix the login".into();
+            let request = Request::CreateWorkspace {
+                source,
+                first_message,
+            };
+            request.to_message("r1")
+        };
+        let worktree = message(WorkspaceSource::Worktree {
+            project_id: "p".into(),
+            branch: None,
+        });
         assert_eq!(
-            source(Request::CreateWorktree {
-                project_id: "p".into(),
-                branch: None,
-            }),
+            worktree["source"],
             json!({"kind": "worktree", "projectId": "p", "action": "branch-off"})
         );
+        assert_eq!(worktree["firstAgentContext"]["prompt"], "fix the login");
+        let directory = message(WorkspaceSource::Directory {
+            path: "~/code".into(),
+            project_id: Some("p".into()),
+        });
         assert_eq!(
-            source(Request::CreateWorkspace {
-                directory: "~/code".into(),
-                project_id: Some("p".into()),
-            }),
+            directory["source"],
             json!({"kind": "directory", "path": "~/code", "projectId": "p"})
         );
     }

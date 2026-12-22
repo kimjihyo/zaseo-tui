@@ -28,6 +28,7 @@ mod git;
 mod jobs;
 mod keys;
 mod mouse;
+mod new_workspace;
 mod overlays;
 mod project;
 mod pull_request;
@@ -36,6 +37,8 @@ mod search;
 #[cfg(test)]
 pub mod tests;
 mod workspace;
+
+pub use new_workspace::NewWorkspace;
 
 use drag::Drag;
 pub use mouse::{Hit, HitTarget};
@@ -78,6 +81,8 @@ pub struct App {
     pub window: Rect,
     pub connection: Connection,
     pub workspaces: Workspaces,
+    /// Shows instead of the open workspace's chats.
+    pub new_workspace: Option<NewWorkspace>,
     pub chats: Chats,
     pub root_path: PathBuf,
     pub root: Root,
@@ -127,6 +132,7 @@ impl App {
             window: Rect::default(),
             connection: Connection::Connecting,
             workspaces: Workspaces::default(),
+            new_workspace: None,
             chats: Chats::default(),
             root_path: root,
             root: Root::default(),
@@ -318,6 +324,9 @@ impl App {
 
     /// The chat the chat pane shows.
     pub fn shown_chat(&self) -> ChatId {
+        if self.new_workspace.is_some() {
+            return ChatId::NewWorkspace;
+        }
         let workspace_id = self
             .workspaces
             .active()

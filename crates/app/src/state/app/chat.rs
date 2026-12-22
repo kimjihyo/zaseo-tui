@@ -1,7 +1,7 @@
 use zaseo_paseo::{Item, Request};
 
 use super::super::action::Action;
-use super::super::chats::ChatId;
+use super::super::chats::{ChatId, Starting};
 use super::super::job::Effect;
 use super::super::overlay::{
     Confirm, Confirmed, Overlay, Picked, Picker, PickerItem, Prompt, Purpose,
@@ -175,12 +175,16 @@ impl App {
 
     pub(super) fn show_chat(&mut self, chat: ChatId) {
         if let Some(workspace_id) = self.active_workspace_id() {
+            self.new_workspace = None;
             self.chats.show(&workspace_id, chat);
             self.enter_chat();
         }
     }
 
     fn show_neighbor_chat(&mut self, is_next: bool) {
+        if self.leave_new_workspace() {
+            return;
+        }
         let neighbor = self
             .active_workspace_id()
             .and_then(|workspace_id| self.chats.neighbor(&workspace_id, is_next));
@@ -221,6 +225,9 @@ impl App {
     /// An agent that waits for an answer goes on waiting, as its request would
     /// be lost.
     fn stop_or_leave(&mut self) {
+        if self.leave_new_workspace() {
+            return;
+        }
         if self.chats.can_stop(&self.shown_chat()) {
             self.interrupt();
         } else {
@@ -238,7 +245,7 @@ impl App {
             self.complain("Not connected to Paseo");
             return;
         }
-        if self.workspaces.is_active_gone() {
+        if chat != ChatId::NewWorkspace && self.workspaces.is_active_gone() {
             self.complain("No workspace is open · ctrl-a N makes one");
             return;
         }
@@ -248,13 +255,16 @@ impl App {
                 self.send_to(agent_id, text);
             }
             ChatId::New { workspace_id } => {
-                let directory = self.root_path.display().to_string();
-                let Some(agent) = self.chats.start(&workspace_id, &directory, text) else {
+                if !self.chats.start(chat.clone(), text) {
+                    self.complain("Another chat is still starting");
                     return;
-                };
+                }
                 self.chats.draft_mut(&chat).take();
+                let directory = self.root_path.display().to_string();
+                let agent = self.chats.new_agent(workspace_id, directory);
                 self.ask_daemon(Request::CreateAgent(agent));
             }
+            ChatId::NewWorkspace => self.create_workspace(text),
         }
         self.chats.scroll_mut(&chat).to_end();
     }
@@ -274,11 +284,14 @@ impl App {
 
     /// Sends the first message of a chat this app started.
     pub(super) fn greet_new_chat(&mut self, agent_id: &str) {
-        let Some((workspace_id, message)) = self.chats.take_started() else {
+        let Some(Starting { chat, message }) = self.chats.take_started() else {
             return;
         };
-        self.chats
-            .show(&workspace_id, ChatId::Agent(agent_id.to_string()));
+        let created = ChatId::Agent(agent_id.to_string());
+        self.chats.move_draft(&chat, &created);
+        if let ChatId::New { workspace_id } = chat {
+            self.chats.show(&workspace_id, created);
+        }
         self.send_to(agent_id.to_string(), message);
         self.enter_chat();
     }

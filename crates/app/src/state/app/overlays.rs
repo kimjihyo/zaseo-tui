@@ -132,8 +132,8 @@ impl App {
                     self.start_job(Job::RenameEntry { from, to: text });
                 }
             }
-            Purpose::NewBranch { project_id } => self.create_worktree(project_id, text),
-            Purpose::OpenDirectory => self.create_workspace(&text, None),
+            Purpose::NewBranch { project_id } => self.start_worktree(&project_id, text),
+            Purpose::OpenDirectory => self.start_in_directory(&text),
             Purpose::Comment {
                 path,
                 first_line,
@@ -157,12 +157,12 @@ impl App {
             Picked::Command(index) => self.run_command(index),
             Picked::Workspace(id) => {
                 if let Some(workspace) = self.workspaces.find(&id).cloned() {
-                    self.activate_workspace(&workspace);
+                    self.go_to_workspace(&workspace);
                 }
             }
             Picked::Project(id) => self.pick_workspace_kind(&id),
             Picked::NewBranch(project_id) => self.ask_for_branch(project_id),
-            Picked::ProjectDirectory(id) => self.create_in_project(&id),
+            Picked::ProjectDirectory(id) => self.start_in_project(&id),
             Picked::OtherDirectory => self.ask_for_directory(),
             Picked::Model(id) => self.set_model(id),
             Picked::Thinking(id) => self.set_thinking(id),

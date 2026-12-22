@@ -6,7 +6,7 @@ use serde_json::json;
 use zaseo_editor::{
     Command, Direction as EditorDirection, Event as EditorEvent, Place, PlaceList, Position,
 };
-use zaseo_paseo::{Event as PaseoEvent, Page, PermissionResponse, Request};
+use zaseo_paseo::{Event as PaseoEvent, Page, PermissionResponse, Request, WorkspaceSource};
 use zaseo_repo::{
     Change, ChangedFile, Commit, DiffLine, DiffLineKind, Entry, FileDiff, FileMatches, GraphRow,
     History, LineMatch, PullRequest, PullRequestOverview, ReplaceTarget, SearchResults, Staging,
@@ -1113,8 +1113,28 @@ fn created(driver: &mut Driver, id: &str, directory: &str) {
     driver.send(Event::Paseo(created));
 }
 
+fn creates(source: WorkspaceSource, first_message: &str) -> [Request; 1] {
+    [Request::CreateWorkspace {
+        source,
+        first_message: first_message.into(),
+    }]
+}
+
+fn worktree(branch: Option<&str>) -> WorkspaceSource {
+    WorkspaceSource::Worktree {
+        project_id: "project".into(),
+        branch: branch.map(Into::into),
+    }
+}
+
+/// Goes to a new workspace on a new branch, from anywhere.
+fn start_worktree(driver: &mut Driver) {
+    driver.press("ctrl-a N enter enter enter");
+    assert_eq!(driver.app.shown_chat(), ChatId::NewWorkspace);
+}
+
 #[test]
-fn a_new_workspace_is_made_from_anywhere_and_shown() {
+fn a_new_workspace_is_made_with_its_first_message() {
     let mut driver = Driver::connected();
     driver.press("ctrl-a l ctrl-a N");
     assert_eq!(labels(&driver), ["Project", "Another directory…"]);
@@ -1124,50 +1144,124 @@ fn a_new_workspace_is_made_from_anywhere_and_shown() {
         ["On a new branch", "In the project's directory"]
     );
     driver.press("enter");
-    let worktree = |branch: Option<&str>| {
-        [Request::CreateWorktree {
-            project_id: "project".into(),
-            branch: branch.map(Into::into),
-        }]
-    };
-    assert_eq!(
-        requests(&driver.press("f i x enter")),
-        worktree(Some("fix"))
-    );
-
-    driver.press("ctrl-a N enter enter");
-    let unnamed = driver.press("enter");
-    assert_eq!(requests(&unnamed), worktree(None), "the daemon names it");
+    let chosen = requests(&driver.press("enter"));
+    let is_made = |request: &Request| matches!(request, Request::CreateWorkspace { .. });
+    assert!(!chosen.iter().any(is_made), "it waits for a message");
+    assert_eq!(driver.app.panes.focus(), Focus::Composer);
+    driver.type_text("hi");
+    let sent = requests(&driver.press("enter"));
+    assert_eq!(sent, creates(worktree(None), "hi"));
+    driver.type_text("and more");
+    driver.effects.clear();
 
     created(&mut driver, "gamma", "/gamma");
     assert_eq!(driver.app.root_path, PathBuf::from("/gamma"));
-    assert_eq!(driver.app.panes.focus(), Focus::Composer);
-    driver.type_text("hi");
-    let started = requests(&driver.press("enter"));
+    let started = requests(&driver.effects);
     assert!(
-        matches!(started.as_slice(), [Request::CreateAgent(agent)] if agent.workspace_id == "gamma"),
+        started.iter().any(|request| matches!(
+            request,
+            Request::CreateAgent(agent) if agent.workspace_id == "gamma" && agent.cwd == "/gamma"
+        )),
         "{started:?}"
     );
+    driver.agent(json!({"id": "new", "workspaceId": "gamma"}));
+    driver.send(Event::Paseo(PaseoEvent::AgentCreated {
+        agent_id: "new".into(),
+    }));
+    let chat = ChatId::Agent("new".into());
+    assert_eq!(driver.app.shown_chat(), chat);
+    assert_eq!(driver.app.chats.draft(&chat).unwrap().text(), "and more");
+    assert!(requests(&driver.effects).iter().any(
+        |request| matches!(request, Request::SendMessage { agent_id, text, .. } if agent_id == "new" && text == "hi")
+    ));
+}
+
+#[test]
+fn a_new_workspace_can_have_a_branch_of_the_users_name() {
+    let mut driver = Driver::connected();
+    driver.press("ctrl-a N enter enter f i x enter");
+    driver.type_text("hi");
+    let sent = requests(&driver.press("enter"));
+    assert_eq!(sent, creates(worktree(Some("fix")), "hi"));
+}
+
+#[test]
+fn a_new_workspace_can_be_left_without_losing_the_message() {
+    let mut driver = Driver::connected();
+    for leave in ["esc", "ctrl-a k tab", "ctrl-a n", "ctrl-a h enter"] {
+        start_worktree(&mut driver);
+        driver.press("cmd-a");
+        driver.type_text("later");
+        driver.press(leave);
+        assert_ne!(driver.app.shown_chat(), ChatId::NewWorkspace, "{leave}");
+        assert_eq!(driver.app.root_path, PathBuf::from("/alpha"));
+    }
+    start_worktree(&mut driver);
+    let sent = requests(&driver.press("enter"));
+    assert_eq!(sent, creates(worktree(None), "later"));
+}
+
+#[test]
+fn a_workspace_that_cannot_be_made_gives_the_message_back() {
+    let mut driver = Driver::connected();
+    start_worktree(&mut driver);
+    driver.type_text("hi");
+    driver.press("enter");
+    let message = "no such directory".to_string();
+    driver.send(Event::Paseo(PaseoEvent::RequestFailed { message }));
+    assert_eq!(driver.app.shown_chat(), ChatId::NewWorkspace);
+    let again = requests(&driver.press("enter"));
+    assert_eq!(again, creates(worktree(None), "hi"));
+
+    let reason = "gone".to_string();
+    driver.send(Event::Paseo(PaseoEvent::Disconnected { reason }));
+    driver.send(Event::Paseo(PaseoEvent::Connected));
+    let again = requests(&driver.press("enter"));
+    assert_eq!(again, creates(worktree(None), "hi"));
+}
+
+#[test]
+fn a_new_workspace_starts_its_chat_even_if_the_user_went_elsewhere() {
+    let mut driver = Driver::connected();
+    start_worktree(&mut driver);
+    driver.type_text("hi");
+    driver.press("enter esc");
+    driver.press("ctrl-a N enter enter enter");
+    assert_eq!(
+        driver.app.shown_chat(),
+        ChatId::Agent("chat".into()),
+        "one at a time"
+    );
+    driver.effects.clear();
+    created(&mut driver, "gamma", "/gamma");
+    assert_eq!(driver.app.root_path, PathBuf::from("/alpha"));
+    assert!(matches!(
+        requests(&driver.effects).as_slice(),
+        [Request::CreateAgent(agent)] if agent.workspace_id == "gamma"
+    ));
 }
 
 #[test]
 fn a_new_workspace_can_be_in_any_directory() {
-    let mut driver = Driver::connected();
-    let directory = |effects: Vec<Effect>| match requests(&effects).as_slice() {
-        [
-            Request::CreateWorkspace {
-                directory,
-                project_id: None,
-            },
-        ] => directory.clone(),
-        other => panic!("{other:?}"),
+    let directory = |path: &str| WorkspaceSource::Directory {
+        path: path.into(),
+        project_id: None,
     };
+    let mut driver = Driver::connected();
     driver.press("ctrl-a N down enter");
     driver.type_text("other");
-    assert_eq!(directory(driver.press("enter")), "/other");
+    driver.press("enter");
+    driver.type_text("hi");
+    let sent = requests(&driver.press("enter"));
+    assert_eq!(sent, creates(directory("/other"), "hi"));
+
+    let mut driver = Driver::connected();
     driver.press("ctrl-a N down enter cmd-a");
     driver.type_text("~/code");
-    assert_eq!(directory(driver.press("enter")), "~/code");
+    driver.press("enter");
+    driver.type_text("hi");
+    let sent = requests(&driver.press("enter"));
+    assert_eq!(sent, creates(directory("~/code"), "hi"));
 
     let mut empty = Driver::new();
     empty.send(Event::Paseo(PaseoEvent::Connected));
@@ -1176,7 +1270,7 @@ fn a_new_workspace_can_be_in_any_directory() {
 }
 
 #[test]
-fn a_project_without_git_gets_its_workspace_at_once() {
+fn a_project_without_git_goes_straight_to_the_message() {
     let mut driver = Driver::connected();
     let notes = json!({
         "id": "notes", "projectId": "notes", "projectKind": "non_git",
@@ -1186,13 +1280,13 @@ fn a_project_without_git_gets_its_workspace_at_once() {
     driver.send(Event::Paseo(PaseoEvent::WorkspaceChanged(notes)));
     driver.press("ctrl-a h");
     assert_eq!(driver.app.panes.focus(), Focus::Workspaces);
-    assert_eq!(
-        requests(&driver.press("G n")),
-        [Request::CreateWorkspace {
-            directory: "/notes".into(),
-            project_id: Some("notes".into()),
-        }]
-    );
+    driver.press("G n");
+    driver.type_text("hi");
+    let source = WorkspaceSource::Directory {
+        path: "/notes".into(),
+        project_id: Some("notes".into()),
+    };
+    assert_eq!(requests(&driver.press("enter")), creates(source, "hi"));
 }
 
 fn workspace_change(driver: &mut Driver, id: &str, extra: serde_json::Value) {

@@ -14,5 +14,5 @@ pub use protocol::{
     PermissionDetail, ProjectKind, Question, QuestionOption, SelectOption, TimelinePage, Usage,
     Workspace, WorkspaceKind, WorkspaceStatus,
 };
-pub use request::{NewAgent, PermissionResponse, Request};
+pub use request::{NewAgent, PermissionResponse, Request, WorkspaceSource};
 pub use timeline::{Item, Timeline, Todo, ToolCall, ToolDetail, ToolStatus};
