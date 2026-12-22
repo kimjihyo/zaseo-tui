@@ -180,7 +180,7 @@ fn draw_history(
             ChatId::Agent(_) => "Loading…",
             ChatId::New { .. } => "Write a message to start a chat.",
         };
-        frame.render_widget(Line::from(span(hint, theme::MUTED)), text_area);
+        super::list::draw_message(frame, area, hint);
         return;
     }
     frame.render_widget(Paragraph::new(shown), text_area);

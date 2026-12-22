@@ -559,6 +559,17 @@ fn a_commit_unfolds_and_one_of_its_files_shows_alone() {
 }
 
 #[test]
+fn a_file_is_staged_from_the_changes() {
+    let mut driver = Driver::connected();
+    driver.status(&[("a.rs", Change::Modified), ("b.rs", Change::Modified)]);
+    driver.press("ctrl-a g");
+    assert_eq!(
+        jobs(&driver.press("j x")),
+        [Job::Stage(vec!["a.rs".into()])]
+    );
+}
+
+#[test]
 fn committing_clears_the_message_only_once_it_worked() {
     let mut driver = Driver::connected();
     driver.press("ctrl-a g i");
