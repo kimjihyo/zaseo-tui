@@ -209,7 +209,7 @@ pub const BINDINGS: &[Binding] = &[
     bind(Context::History, "m", PickModel, "Choose the model"),
     bind(Context::History, "t", PickThinking, "Choose how much it thinks"),
     bind(Context::History, "p", PickMode, "Choose the permission mode"),
-    bind(Context::History, "e", ToggleDetails, "Show or hide what tools did"),
+    bind(Context::History, "e", CycleDetail, "Show more of the work: steps, then output"),
     bind(Context::History, "y", CopyReply, "Copy the last reply"),
     bind(Context::History, "ctrl-c", Interrupt, "Stop the agent"),
 

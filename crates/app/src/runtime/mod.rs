@@ -137,6 +137,9 @@ impl World {
                 biased;
                 () = tokio::time::sleep_until(next_frame), if is_stale => {
                     terminal.draw(&mut app, &mut view)?;
+                    for effect in app.after_draw() {
+                        self.carry_out(effect, &app);
+                    }
                     is_stale = false;
                     next_frame = Instant::now() + FRAME;
                 }

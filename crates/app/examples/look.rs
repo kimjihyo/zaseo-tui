@@ -104,5 +104,6 @@ fn main() -> Result<()> {
     println!("{contents}");
     child.kill().ok();
     child.wait()?;
+    std::fs::remove_dir_all(home).ok();
     Ok(())
 }

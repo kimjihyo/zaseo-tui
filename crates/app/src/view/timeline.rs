@@ -3,8 +3,9 @@ use ratatui::text::{Line, Span};
 use zaseo_paseo::{Item, Todo, ToolCall, ToolDetail, ToolStatus};
 
 use super::markdown;
-use super::text::{printable, span, truncate, wrap};
+use super::text::{cut, printable, span, truncate, wrap};
 use super::theme;
+use crate::state::transcript::{Entry, Fold, Row, Work};
 
 /// Lines of a tool's output that show when it is open.
 const MAX_DETAIL_LINES: usize = 40;
@@ -19,13 +20,66 @@ pub(super) fn render(item: &Item, width: usize, is_open: bool) -> Vec<Line<'stat
         Item::Todos(todos) => todos.iter().map(render_todo).collect(),
         Item::Error { message } => wrap(&[span(printable(message), theme::ERROR)], width),
         Item::Notice { message } => wrap(&[span(printable(message), theme::MUTED)], width),
+        Item::Compacted => vec![Line::from(span("Conversation compacted", theme::MUTED))],
     }
 }
 
+/// Renders the line that stands for what a fold hides.
+pub(super) fn render_fold(fold: &Fold, width: usize) -> Line<'static> {
+    let (mark, color) = match (fold.running, fold.is_open) {
+        (_, true) => ("▾ ", theme::DISABLED),
+        (Some(_), false) => ("◌ ", theme::WARNING),
+        (None, false) => ("▸ ", theme::DISABLED),
+    };
+    let name = |call: &ToolCall| {
+        let (label, subject) = describe(&call.detail, &call.name);
+        format!("{label} {subject}")
+    };
+    let text = fold.only.map_or_else(|| describe_work(&fold.work), name);
+    let mut spans = vec![span(mark, color), span(text, theme::MUTED)];
+    if let Some(call) = fold.running.filter(|_| fold.only.is_none()) {
+        spans.push(span(format!(" · {}", name(call)), theme::DISABLED));
+    }
+    Line::from(cut(spans, width))
+}
+
+/// One sentence, like "Edited 2 files and ran 3 commands".
+fn describe_work(work: &Work) -> String {
+    let counted = |count: usize, verb: &str, one: &str, other: &str| {
+        let noun = if count == 1 { one } else { other };
+        (count > 0).then(|| format!("{verb} {count} {noun}"))
+    };
+    let parts: Vec<String> = [
+        counted(work.edited_files, "edited", "file", "files"),
+        counted(work.commands, "ran", "command", "commands"),
+        counted(work.read_files, "read", "file", "files"),
+        counted(work.searches, "searched", "time", "times"),
+        counted(work.other_tools, "used", "other tool", "other tools"),
+        counted(work.paseo_calls, "called Paseo", "time", "times"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let sentence = match parts.as_slice() {
+        [] => "wrote more before this".to_string(),
+        [one] => one.clone(),
+        [one, other] => format!("{one} and {other}"),
+        [first @ .., last] => format!("{}, and {last}", first.join(", ")),
+    };
+    let mut characters = sentence.chars();
+    let first = characters.next().map(|first| first.to_ascii_uppercase());
+    first.into_iter().chain(characters).collect()
+}
+
 /// Whether two neighbors belong together, like the steps of one turn.
-pub(super) fn is_joined(above: &Item, below: &Item) -> bool {
-    let is_step = |item: &Item| matches!(item, Item::Tool(_) | Item::Reasoning { .. });
-    is_step(above) && is_step(below)
+pub(super) fn is_joined(above: &Entry, below: &Entry) -> bool {
+    let is_step = |entry: &Entry| match &entry.row {
+        Row::Item(Item::Tool(call)) => !matches!(call.detail, ToolDetail::Plan { .. }),
+        Row::Steps(_) | Row::Item(Item::Reasoning { .. }) => true,
+        Row::Item(_) | Row::Turn(_) => false,
+    };
+    let starts_turn = matches!(above.row, Row::Turn(_)) && below.depth > above.depth;
+    starts_turn || (is_step(above) && is_step(below))
 }
 
 fn render_user(text: &str, width: usize) -> Vec<Line<'static>> {
@@ -81,6 +135,7 @@ fn describe(detail: &ToolDetail, name: &str) -> (String, String) {
         ToolDetail::Search { query, .. } => ("Search", query.as_str()),
         ToolDetail::Fetch { url, .. } => ("Fetch", url.as_str()),
         ToolDetail::SubAgent { description } => ("Agent", description.as_str()),
+        ToolDetail::Plan { .. } => ("Plan", ""),
         ToolDetail::Text { label, .. } => (name, label.as_str()),
     };
     let subject = subject.lines().next().unwrap_or_default();
@@ -88,6 +143,9 @@ fn describe(detail: &ToolDetail, name: &str) -> (String, String) {
 }
 
 fn render_tool(call: &ToolCall, width: usize, is_open: bool) -> Vec<Line<'static>> {
+    if let ToolDetail::Plan { text } = &call.detail {
+        return markdown::render(text, width);
+    }
     let (mark, color) = match call.status {
         ToolStatus::Running => ("◌", theme::WARNING),
         ToolStatus::Completed => ("●", theme::SUCCESS),
@@ -129,7 +187,9 @@ fn render_detail(detail: &ToolDetail, width: usize) -> Vec<Line<'static>> {
             detail_lines(output, width, theme::MUTED)
         }
         ToolDetail::Text { text, .. } => detail_lines(text, width, theme::MUTED),
-        ToolDetail::Read { .. } | ToolDetail::SubAgent { .. } => Vec::new(),
+        ToolDetail::Read { .. } | ToolDetail::SubAgent { .. } | ToolDetail::Plan { .. } => {
+            Vec::new()
+        }
     }
 }
 
@@ -216,6 +276,26 @@ mod tests {
                 "  │ ok"
             ]
         );
+    }
+
+    #[test]
+    fn work_reads_as_a_sentence() {
+        let work = |edited_files, commands, searches| Work {
+            edited_files,
+            commands,
+            searches,
+            ..Work::default()
+        };
+        assert_eq!(describe_work(&work(2, 0, 0)), "Edited 2 files");
+        assert_eq!(
+            describe_work(&work(1, 3, 0)),
+            "Edited 1 file and ran 3 commands"
+        );
+        assert_eq!(
+            describe_work(&work(1, 1, 1)),
+            "Edited 1 file, ran 1 command, and searched 1 time"
+        );
+        assert_eq!(describe_work(&Work::default()), "Wrote more before this");
     }
 
     #[test]

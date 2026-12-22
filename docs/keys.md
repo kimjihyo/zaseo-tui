@@ -129,7 +129,7 @@
 - `m`: Choose the model
 - `t`: Choose how much it thinks
 - `p`: Choose the permission mode
-- `e`: Show or hide what tools did
+- `e`: Show more of the work: steps, then output
 - `y`: Copy the last reply
 - `ctrl-c`: Stop the agent
 

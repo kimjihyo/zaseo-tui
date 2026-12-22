@@ -20,6 +20,7 @@ pub enum ToolDetail {
     Search { query: String, output: String },
     Fetch { url: String, output: String },
     SubAgent { description: String },
+    Plan { text: String },
     Text { label: String, text: String },
 }
 
@@ -41,13 +42,27 @@ pub struct Todo {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Item {
-    User { text: String, id: Option<String> },
-    Assistant { text: String, id: Option<String> },
-    Reasoning { text: String },
+    User {
+        text: String,
+        id: Option<String>,
+    },
+    Assistant {
+        text: String,
+        id: Option<String>,
+    },
+    Reasoning {
+        text: String,
+    },
     Tool(ToolCall),
     Todos(Vec<Todo>),
-    Error { message: String },
-    Notice { message: String },
+    Error {
+        message: String,
+    },
+    Notice {
+        message: String,
+    },
+    /// The agent shortened its memory of the chat.
+    Compacted,
 }
 
 /// A chat as the daemon tells it: pages of history plus live events, which
@@ -56,6 +71,9 @@ pub enum Item {
 pub struct Timeline {
     pub items: Vec<Item>,
     pub has_older: bool,
+    /// The number of the oldest item. It falls as older ones load, so every
+    /// item keeps its own.
+    pub first_number: i64,
     epoch: String,
     start_seq: u64,
     end_seq: u64,
@@ -87,13 +105,18 @@ impl Timeline {
             let added = loaded.items.len();
             loaded.items.append(&mut self.items);
             self.items = loaded.items;
+            self.first_number -= i64::try_from(added).unwrap_or_default();
             self.has_older = page.has_older;
             self.start_seq = start_seq;
             return added;
         }
         let unsent = self.unconfirmed_messages(&loaded.items);
+        let known = self.items.len();
         self.items = loaded.items;
         self.items.extend(unsent);
+        // The newest item is most likely the same one as before.
+        self.first_number += i64::try_from(known).unwrap_or_default()
+            - i64::try_from(self.items.len()).unwrap_or_default();
         self.epoch.clone_from(&page.epoch);
         self.has_older = page.has_older;
         self.start_seq = start_seq;
@@ -192,9 +215,7 @@ impl Timeline {
                 message: message.clone(),
             }),
             WireItem::Compaction { status } if status == "completed" => {
-                self.items.push(Item::Notice {
-                    message: "Conversation compacted".into(),
-                });
+                self.items.push(Item::Compacted);
             }
             WireItem::Compaction { .. } | WireItem::Other => {}
         }
@@ -319,10 +340,7 @@ fn tool_detail(name: &str, detail: &Value) -> ToolDetail {
             label: text("label"),
             text: text("text"),
         },
-        "plan" => ToolDetail::Text {
-            label: "Plan".into(),
-            text: text("text"),
-        },
+        "plan" => ToolDetail::Plan { text: text("text") },
         _ => ToolDetail::Text {
             label: name.to_string(),
             text: detail
@@ -384,6 +402,7 @@ mod tests {
                 Item::Tool(call) => call.call_id.as_str(),
                 Item::Todos(_) => "todos",
                 Item::Error { message } | Item::Notice { message } => message,
+                Item::Compacted => "compacted",
             })
             .collect()
     }

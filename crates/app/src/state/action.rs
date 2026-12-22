@@ -54,7 +54,7 @@ pub enum Action {
     PickThinking,
     PickMode,
     CycleMode,
-    ToggleDetails,
+    CycleDetail,
     CopyReply,
     Interrupt,
     SendMessage,

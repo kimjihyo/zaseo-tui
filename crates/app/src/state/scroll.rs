@@ -1,13 +1,33 @@
+use super::transcript::Place;
 use crate::input::motion::Motion;
 
-/// A view of text that grows at its end, and stays at the end until scrolled.
+/// A view of a chat that grows at its end, and stays at the end until
+/// scrolled.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scroll {
     /// Lines below the view.
     below: usize,
     total: usize,
     viewport: usize,
-    is_growing_above: bool,
+    anchor: Option<Anchor>,
+    /// Something at the end opened or closed, which isn't a reason to move.
+    is_held: bool,
+}
+
+/// What showed at the top when the view was last drawn. Text above it can
+/// grow or fold without moving the view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Anchor {
+    line: Line,
+    top: usize,
+}
+
+/// A line of a chat, whatever comes before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Line {
+    pub place: Place,
+    /// Lines from the start of that place.
+    pub offset: usize,
 }
 
 const PAGE_OVERLAP: usize = 2;
@@ -16,6 +36,11 @@ impl Scroll {
     /// The first line that shows.
     pub fn top(&self) -> usize {
         self.total.saturating_sub(self.viewport + self.below)
+    }
+
+    /// Whether there is more text than fits.
+    pub fn is_filled(&self) -> bool {
+        self.viewport == 0 || self.total >= self.viewport
     }
 
     pub fn is_at_end(&self) -> bool {
@@ -28,11 +53,13 @@ impl Scroll {
 
     pub fn to_end(&mut self) {
         self.below = 0;
+        self.is_held = false;
     }
 
-    /// The next growth is text put before what shows.
-    pub fn expect_growth_above(&mut self) {
-        self.is_growing_above = true;
+    /// Keeps the next change of the text from moving the view, even at the
+    /// end.
+    pub fn hold(&mut self) {
+        self.is_held = true;
     }
 
     pub fn apply(&mut self, motion: Motion, count: Option<usize>) {
@@ -54,19 +81,24 @@ impl Scroll {
         .min(highest);
     }
 
-    /// Takes the text's size as it is about to be drawn, keeping what shows in
-    /// place when text was added.
-    pub fn fit(&mut self, total: usize, viewport: usize) {
-        let growth = total.saturating_sub(self.total);
-        if self.below > 0 && !self.is_growing_above {
-            self.below += growth;
-        }
-        if growth > 0 {
-            self.is_growing_above = false;
+    /// Takes the text's size as it is about to be drawn. `find` tells where a
+    /// line is now.
+    pub fn fit(&mut self, total: usize, viewport: usize, find: impl FnOnce(Line) -> usize) {
+        let is_held = std::mem::take(&mut self.is_held);
+        let anchor = self.anchor.filter(|_| self.below > 0 || is_held);
+        if let Some(anchor) = anchor {
+            let top = (find(anchor.line) + self.top()).saturating_sub(anchor.top);
+            self.below = total.saturating_sub(viewport + top);
         }
         self.total = total;
         self.viewport = viewport;
         self.below = self.below.min(total.saturating_sub(viewport));
+    }
+
+    /// Remembers what is drawn at the top.
+    pub fn remember(&mut self, line: Option<Line>) {
+        let top = self.top();
+        self.anchor = line.map(|line| Anchor { line, top });
     }
 }
 
@@ -74,9 +106,19 @@ impl Scroll {
 mod tests {
     use super::*;
 
+    /// A chat of lines that are places of their own, `above` of them before
+    /// the one with number 0.
+    fn draw(scroll: &mut Scroll, above: usize, total: usize) {
+        let find = |line: Line| above + line.offset;
+        scroll.fit(total, 10, find);
+        let offset = scroll.top().saturating_sub(above);
+        let place = Place::END;
+        scroll.remember(Some(Line { place, offset }));
+    }
+
     fn scroll() -> Scroll {
         let mut scroll = Scroll::default();
-        scroll.fit(100, 10);
+        draw(&mut scroll, 0, 100);
         scroll
     }
 
@@ -84,10 +126,12 @@ mod tests {
     fn it_follows_the_end_until_scrolled() {
         let mut scroll = scroll();
         assert_eq!(scroll.top(), 90);
-        scroll.fit(110, 10);
+        draw(&mut scroll, 0, 110);
         assert_eq!(scroll.top(), 100);
         scroll.apply(Motion::Up, Some(5));
-        scroll.fit(120, 10);
+        draw(&mut scroll, 0, 120);
+        assert_eq!(scroll.top(), 95);
+        draw(&mut scroll, 0, 107);
         assert_eq!(scroll.top(), 95);
     }
 
@@ -95,9 +139,23 @@ mod tests {
     fn older_text_above_does_not_move_the_view() {
         let mut scroll = scroll();
         scroll.apply(Motion::First, None);
-        scroll.expect_growth_above();
-        scroll.fit(150, 10);
+        draw(&mut scroll, 0, 100);
+        draw(&mut scroll, 50, 150);
         assert_eq!(scroll.top(), 50);
+        scroll.apply(Motion::Up, Some(3));
+        draw(&mut scroll, 60, 160);
+        assert_eq!(scroll.top(), 57);
+    }
+
+    #[test]
+    fn what_opens_at_the_end_grows_downwards_when_held() {
+        let mut scroll = scroll();
+        scroll.hold();
+        draw(&mut scroll, 0, 130);
+        assert_eq!(scroll.top(), 90);
+        scroll.hold();
+        draw(&mut scroll, 0, 100);
+        assert!(scroll.is_at_end());
     }
 
     #[test]

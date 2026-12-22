@@ -6,13 +6,13 @@ expression: screen.draw()
 │  1 ▾ Project                 ││ First chat                            ││  1 ▸ src                             ││ README.md                                             │
 │  2   · alpha                 ││ ▌ 테스트를 돌려줘                     ││  1   README.md                       ││1 # Alpha                                              │
 │  1   · beta                  ││                                       ││                                      ││1 한글                                                 │
-│                              ││ ✻ I should run the tests.             ││                                      ││                                                       │
-│                              ││ ● Shell cargo test                    ││                                      ││                                                       │
+│                              ││ ▸ Ran 1 command                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
 │                              ││ All 42 tests pass:                    ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
 │                              ││ • state                               ││                                      ││                                                       │
 │                              ││ • view                                ││                                      ││                                                       │
+│                              ││                                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │

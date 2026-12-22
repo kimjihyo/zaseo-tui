@@ -6,15 +6,15 @@ expression: screen.draw()
 │ ? First chat                                                                 │
 │ ▌ 테스트를 돌려줘                                                            │
 │                                                                              │
-│ ✻ I should run the tests.                                                    │
-│ ● Shell cargo test                                                           │
-│   │ 42 passed                                                                │
+│ ▾ Shell cargo test                                                           │
+│ │ ✻ I should run the tests.                                                  │
+│ │ ● Shell cargo test                                                         │
+│ │   │ 42 passed                                                              │
 │                                                                              │
 │ All 42 tests pass:                                                           │
 │                                                                              │
 │ • state                                                                      │
 │ • view                                                                       │
-│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

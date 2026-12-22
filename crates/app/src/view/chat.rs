@@ -7,6 +7,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
+use unicode_width::UnicodeWidthStr as _;
 use zaseo_paseo::{AgentStatus, Item, PermissionDetail};
 
 use super::shimmer::shimmer;
@@ -16,6 +17,8 @@ use crate::state::app::{App, Hit, HitTarget};
 use crate::state::chats::ChatId;
 use crate::state::panes::Focus;
 use crate::state::permission::PermissionForm;
+use crate::state::scroll::Line as ChatLine;
+use crate::state::transcript::{Entry, Place, Row, arrange};
 
 const MAX_INPUT_ROWS: usize = 10;
 const MAX_TAB_WIDTH: usize = 24;
@@ -24,10 +27,37 @@ const MIN_HISTORY: u16 = 3;
 /// A blank row and the text, which stay however far the history is scrolled.
 const WORKING_ROWS: u16 = 2;
 
+/// What runs along the lines of an open fold.
+const RAIL: &str = "│ ";
+
+type Rendered = Rc<Vec<Line<'static>>>;
+
 /// Rendered entries, so that only what changed is laid out again.
 #[derive(Default)]
 pub(super) struct HistoryCache {
-    entries: HashMap<u64, Rc<Vec<Line<'static>>>>,
+    entries: HashMap<u64, Rendered>,
+}
+
+impl HistoryCache {
+    /// Moves what is still in use to `used`.
+    fn render(
+        &mut self,
+        item: &Item,
+        width: usize,
+        is_open: bool,
+        used: &mut HashMap<u64, Rendered>,
+    ) -> Rendered {
+        let mut hasher = DefaultHasher::new();
+        (item, width, is_open).hash(&mut hasher);
+        let key = hasher.finish();
+        let lines = self
+            .entries
+            .remove(&key)
+            .or_else(|| used.get(&key).cloned())
+            .unwrap_or_else(|| Rc::new(timeline::render(item, width, is_open)));
+        used.insert(key, lines.clone());
+        lines
+    }
 }
 
 pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut HistoryCache) {
@@ -151,36 +181,31 @@ fn draw_history(
     });
     let width = usize::from(area.width.saturating_sub(2)).max(1);
     let blocks = lay_out(app, chat, width, cache);
-    let total = blocks
-        .iter()
-        .map(|block| block.lines.len() + block.gap)
-        .sum();
+    let total = blocks.iter().map(Laid::height).sum();
     let height = usize::from(area.height);
     let scroll = app.chats.scroll_mut(chat);
-    scroll.fit(total, height);
+    scroll.fit(total, height, |line| find_line(&blocks, line));
+    scroll.remember(line_at(&blocks, scroll.top()));
     let (top, below) = (scroll.top(), scroll.lines_below());
 
     let mut line_number = 0;
     let mut shown = Vec::with_capacity(height);
     for block in &blocks {
         let start = line_number + block.gap;
-        let end = start + block.lines.len();
+        let end = line_number + block.height();
         if end > top && line_number < top + height {
-            if let Some(call_id) = &block.tool
+            if let Some(id) = &block.fold
                 && start >= top
                 && start < top + height
             {
                 let row = u16::try_from(start - top).unwrap_or_default();
                 app.hits.push(Hit {
                     area: Rect::new(area.x, area.y + row, area.width, 1),
-                    target: HitTarget::Tool(call_id.clone()),
+                    target: HitTarget::Fold(id.clone()),
                 });
             }
             for number in line_number.max(top)..end.min(top + height) {
-                let line = number
-                    .checked_sub(start)
-                    .and_then(|index| block.lines.get(index));
-                shown.push(line.cloned().unwrap_or_default());
+                shown.push(block.line(number - line_number));
             }
         }
         line_number = end;
@@ -216,47 +241,108 @@ fn draw_history(
 }
 
 struct Laid {
+    place: Place,
     lines: Rc<Vec<Line<'static>>>,
     /// Blank lines above.
     gap: usize,
-    tool: Option<String>,
+    /// How many open folds it is inside of.
+    depth: usize,
+    gap_depth: usize,
+    /// What a click on its first line opens or closes.
+    fold: Option<String>,
+}
+
+impl Laid {
+    fn height(&self) -> usize {
+        self.gap + self.lines.len()
+    }
+
+    /// A line, counted from the blank ones above, next to a rail for each
+    /// fold around it.
+    fn line(&self, number: usize) -> Line<'static> {
+        let content = number
+            .checked_sub(self.gap)
+            .and_then(|index| self.lines.get(index));
+        let depth = content.map_or(self.gap_depth, |_| self.depth);
+        if depth == 0 {
+            return content.cloned().unwrap_or_default();
+        }
+        let mut line = Line::from(span(RAIL.repeat(depth), theme::BORDER));
+        line.spans
+            .extend(content.into_iter().flat_map(|line| line.spans.clone()));
+        line
+    }
+}
+
+fn line_at(blocks: &[Laid], number: usize) -> Option<ChatLine> {
+    let mut start = 0;
+    for block in blocks {
+        let end = start + block.height();
+        if number < end {
+            return Some(ChatLine {
+                place: block.place,
+                offset: number - start,
+            });
+        }
+        start = end;
+    }
+    None
+}
+
+/// Where a line is now. If it was folded away, its fold stands for it.
+fn find_line(blocks: &[Laid], line: ChatLine) -> usize {
+    let mut start = 0;
+    let mut found = 0;
+    for block in blocks {
+        if block.place > line.place {
+            break;
+        }
+        found = start;
+        if block.place == line.place {
+            found += line.offset.min(block.height().saturating_sub(1));
+        }
+        start += block.height();
+    }
+    found
 }
 
 fn lay_out(app: &App, chat: &ChatId, width: usize, cache: &mut HistoryCache) -> Vec<Laid> {
-    let items = match chat {
+    let timeline = match chat {
         ChatId::Agent(id) => app.chats.timeline(id),
         ChatId::New { .. } => None,
-    }
-    .map(|timeline| timeline.items.as_slice())
-    .unwrap_or_default();
-    let mut used = HashMap::with_capacity(items.len());
-    let mut blocks: Vec<Laid> = Vec::with_capacity(items.len());
-    let mut previous: Option<&Item> = None;
-    for item in items {
-        let tool = match item {
-            Item::Tool(call) => Some(call.call_id.clone()),
-            _ => None,
+    };
+    let entries = timeline.map(|timeline| {
+        let is_open = |id: &str| app.chats.is_fold_open(id);
+        let is_running = app.chats.is_running(chat);
+        arrange(&timeline.items, timeline.first_number, is_running, is_open)
+    });
+    let entries = entries.unwrap_or_default();
+    let mut used = HashMap::with_capacity(entries.len());
+    let mut blocks: Vec<Laid> = Vec::with_capacity(entries.len());
+    let mut previous: Option<&Entry> = None;
+    for entry in &entries {
+        let width = width.saturating_sub(entry.depth * RAIL.width()).max(1);
+        let (lines, fold) = match &entry.row {
+            Row::Turn(fold) | Row::Steps(fold) => {
+                let line = timeline::render_fold(fold, width);
+                (Rc::new(vec![line]), Some(fold.id.clone()))
+            }
+            Row::Item(item) => {
+                let id = entry.step_id();
+                let is_open = id.as_ref().is_some_and(|id| app.chats.is_step_open(id));
+                (cache.render(item, width, is_open, &mut used), id)
+            }
         };
-        let is_flipped = tool
-            .as_ref()
-            .is_some_and(|id| app.chats.flipped_tools.contains(id));
-        let is_open = app.chats.shows_details != is_flipped;
-        let mut hasher = DefaultHasher::new();
-        (item, width, is_open).hash(&mut hasher);
-        let key = hasher.finish();
-        let lines = cache
-            .entries
-            .remove(&key)
-            .or_else(|| used.get(&key).cloned())
-            .unwrap_or_else(|| Rc::new(timeline::render(item, width, is_open)));
-        used.insert(key, lines.clone());
-        let is_joined = previous.is_none_or(|above| timeline::is_joined(above, item));
+        let is_joined = previous.is_none_or(|above| timeline::is_joined(above, entry));
         blocks.push(Laid {
+            place: entry.place,
             lines,
             gap: usize::from(!is_joined),
-            tool,
+            depth: entry.depth,
+            gap_depth: previous.map_or(0, |above| above.depth.min(entry.depth)),
+            fold,
         });
-        previous = Some(item);
+        previous = Some(entry);
     }
     cache.entries = used;
     blocks.extend(ending(app, width));
@@ -269,9 +355,12 @@ fn ending(app: &App, width: usize) -> Option<Laid> {
         && let PermissionDetail::Plan(plan) = &form.detail
     {
         return Some(Laid {
+            place: Place::END,
             lines: Rc::new(markdown::render(plan, width)),
             gap: 1,
-            tool: None,
+            depth: 0,
+            gap_depth: 0,
+            fold: None,
         });
     }
     None

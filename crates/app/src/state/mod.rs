@@ -22,4 +22,5 @@ pub mod saved;
 pub mod scroll;
 pub mod search;
 pub mod text_area;
+pub mod transcript;
 pub mod workspaces;

@@ -5,6 +5,7 @@ use zaseo_paseo::{Agent, Model, NewAgent, Page, SelectOption, Timeline};
 use super::permission::PermissionForm;
 use super::scroll::Scroll;
 use super::text_area::TextArea;
+use super::transcript::Detail;
 
 const DEFAULT_PROVIDER: &str = "claude";
 
@@ -61,9 +62,10 @@ pub struct Chats {
     /// a message is half written.
     pub is_request_picked: bool,
     pub settings: ChatSettings,
-    pub shows_details: bool,
-    /// Tool calls opened, or closed while details show, one by one.
-    pub flipped_tools: HashSet<String>,
+    detail: Detail,
+    /// Folds and steps opened, or closed while `detail` opens them, one by
+    /// one.
+    flipped: HashSet<String>,
 }
 
 impl Chats {
@@ -187,8 +189,26 @@ impl Chats {
 
     pub fn finish_loading_older(&mut self, id: &str) {
         self.loading_older.remove(id);
-        let chat = ChatId::Agent(id.to_string());
-        self.scroll_mut(&chat).expect_growth_above();
+    }
+
+    pub fn show_next_detail(&mut self) {
+        self.detail = self.detail.next();
+        self.flipped.clear();
+    }
+
+    pub fn flip(&mut self, id: String) {
+        if !self.flipped.remove(&id) {
+            self.flipped.insert(id);
+        }
+    }
+
+    pub fn is_fold_open(&self, id: &str) -> bool {
+        (self.detail != Detail::Folded) != self.flipped.contains(id)
+    }
+
+    /// Whether a tool call or a thought shows whole.
+    pub fn is_step_open(&self, id: &str) -> bool {
+        (self.detail == Detail::Output) != self.flipped.contains(id)
     }
 
     pub fn set_models(&mut self, provider: String, models: Vec<Model>) {

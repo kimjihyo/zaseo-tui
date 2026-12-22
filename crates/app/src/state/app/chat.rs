@@ -28,9 +28,9 @@ impl App {
             Action::PickThinking => self.pick_thinking(),
             Action::PickMode => self.pick_mode(),
             Action::CycleMode => self.cycle_mode(),
-            Action::ToggleDetails => {
-                self.chats.shows_details = !self.chats.shows_details;
-                self.chats.flipped_tools.clear();
+            Action::CycleDetail => {
+                self.chats.show_next_detail();
+                self.hold_history();
             }
             Action::CopyReply => self.copy_reply(),
             Action::Interrupt => self.interrupt(),
@@ -267,13 +267,36 @@ impl App {
         self.enter_chat();
     }
 
+    /// Leaves what shows where it is while something opens or closes.
+    pub(super) fn hold_history(&mut self) {
+        let chat = self.shown_chat();
+        self.chats.scroll_mut(&chat).hold();
+    }
+
+    /// Loads older messages when the ones here don't fill the view, which
+    /// folding makes likely.
+    pub(super) fn fill_history(&mut self) {
+        let is_connected = self.connection == super::Connection::Connected;
+        if is_connected && self.areas().chat.is_some() {
+            let chat = self.shown_chat();
+            if self.chats.scroll_mut(&chat).is_filled() {
+                return;
+            }
+            self.load_older(chat);
+        }
+    }
+
     pub(super) fn scroll_history(&mut self, motion: Motion, count: Option<usize>) {
         let chat = self.shown_chat();
         let scroll = self.chats.scroll_mut(&chat);
         scroll.apply(motion, count);
-        let is_near_top = scroll.top() < LOAD_OLDER_WITHIN;
+        if scroll.top() < LOAD_OLDER_WITHIN {
+            self.load_older(chat);
+        }
+    }
+
+    fn load_older(&mut self, chat: ChatId) {
         if let ChatId::Agent(agent_id) = chat
-            && is_near_top
             && let Some((epoch, seq)) = self.chats.begin_loading_older(&agent_id)
         {
             self.ask_daemon(Request::FetchTimelineBefore {

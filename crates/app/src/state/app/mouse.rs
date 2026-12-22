@@ -24,7 +24,7 @@ pub enum HitTarget {
     Focus(Focus),
     WorkspaceRow(usize),
     ChatTab(ChatId),
-    Tool(String),
+    Fold(String),
     Choice(usize),
     PanelTab(Panel),
     GitTab(GitTab),
@@ -97,10 +97,9 @@ impl App {
                 self.run(Action::OpenRow);
             }
             HitTarget::ChatTab(chat) => self.show_chat(chat),
-            HitTarget::Tool(call_id) => {
-                if !self.chats.flipped_tools.remove(&call_id) {
-                    self.chats.flipped_tools.insert(call_id);
-                }
+            HitTarget::Fold(id) => {
+                self.chats.flip(id);
+                self.hold_history();
             }
             HitTarget::Choice(index) => {
                 self.panes.focus_on(Focus::Composer);
@@ -143,7 +142,7 @@ impl App {
                 let length = self.workspaces.rows().len();
                 self.workspaces.cursor.apply(motion, count, length);
             }
-            HitTarget::Focus(Focus::History) | HitTarget::Tool(_) => {
+            HitTarget::Focus(Focus::History) | HitTarget::Fold(_) => {
                 self.scroll_history(motion, count);
             }
             HitTarget::Focus(Focus::Panel) | HitTarget::PanelRow(_) => {

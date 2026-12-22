@@ -7,7 +7,7 @@ use ratatui::layout::Position;
 use ratatui::text::Span;
 use serde_json::{Value, json};
 use zaseo_editor::{Cell, Event as EditorEvent, GridChange, Highlight};
-use zaseo_paseo::Event as PaseoEvent;
+use zaseo_paseo::{Event as PaseoEvent, Request};
 use zaseo_repo::{
     Change, ChangedFile, Commit, FileMatches, GraphCell, GraphColor, GraphRow, History, LineMatch,
     RefBadge, SearchResults, Stack, StackBranch,
@@ -181,7 +181,113 @@ fn a_chat_with_open_tools_and_a_request() {
         "lastUsage": {"contextWindowMaxTokens": 200, "contextWindowUsedTokens": 150},
     }));
     screen.click("Shell cargo test");
+    screen.click("● Shell cargo test");
     insta::assert_snapshot!(screen.draw());
+}
+
+fn says(id: &str, text: &str) -> Value {
+    json!({"type": "assistant_message", "messageId": id, "text": text})
+}
+
+fn long_work() -> Vec<Value> {
+    let call = |id: &str, name: &str, status: &str, detail: Value| {
+        json!({
+            "type": "tool_call", "callId": id, "name": name, "status": status, "detail": detail,
+        })
+    };
+    let shell = |id: &str, status: &str| {
+        let detail = json!({"type": "shell", "command": format!("make {id}"), "output": "ok"});
+        call(id, "Bash", status, detail)
+    };
+    let edit = json!({"type": "edit", "filePath": "src/a.rs", "unifiedDiff": "+new"});
+    vec![
+        json!({"type": "user_message", "text": "Fix it", "messageId": "u1"}),
+        says("a1", "I'll look first."),
+        shell("one", "completed"),
+        shell("two", "failed"),
+        says("a2", "Now the fix."),
+        call("three", "Edit", "completed", edit),
+        says("a3", "It is fixed."),
+        json!({"type": "user_message", "text": "And the rest", "messageId": "u2"}),
+        says("a4", "On it."),
+        shell("four", "completed"),
+        shell("five", "running"),
+    ]
+}
+
+#[test]
+fn work_folds_until_it_is_opened() {
+    let mut screen = Screen::new(60, 34);
+    screen.driver.press("ctrl-a z");
+    screen.timeline(&long_work());
+    screen.driver.agent(json!({"status": "running"}));
+    insta::assert_snapshot!("work_folded", screen.draw());
+    screen.click("Edited 1 file and ran 2");
+    screen.click("Ran 2 commands");
+    insta::assert_snapshot!("work_opened", screen.draw());
+}
+
+#[test]
+fn older_messages_load_until_they_fill_the_view() {
+    let mut screen = Screen::new(60, 34);
+    let page = |direction: &str, seq: u64, has_older: bool, items: &[Value]| {
+        let entries: Vec<Value> = items
+            .iter()
+            .map(|item| json!({"item": item, "seqEnd": 90}))
+            .collect();
+        let page = serde_json::from_value(json!({
+            "agentId": "chat", "direction": direction, "epoch": "e", "entries": entries,
+            "startCursor": {"epoch": "e", "seq": seq}, "hasOlder": has_older,
+        }));
+        Event::Paseo(PaseoEvent::Timeline(page.unwrap()))
+    };
+    screen.driver.send(page("tail", 50, true, &long_work()));
+    screen.draw();
+    let effects = screen.driver.app.after_draw();
+    assert!(
+        matches!(
+            effects.as_slice(),
+            [Effect::Paseo(Request::FetchTimelineBefore { seq: 50, .. })]
+        ),
+        "{effects:?}"
+    );
+    assert_eq!(screen.driver.app.after_draw(), []);
+    let more: Vec<Value> = (0..30)
+        .map(|number| says(&format!("m{number}"), "More."))
+        .collect();
+    screen.driver.send(page("before", 20, true, &more));
+    screen.draw();
+    assert_eq!(screen.driver.app.after_draw(), []);
+}
+
+#[test]
+fn opening_and_finishing_work_leaves_the_text_in_place() {
+    let mut items = long_work();
+    items.extend((0..30).map(|number| says(&number.to_string(), &format!("Part {number}."))));
+    let mut screen = Screen::new(60, 16);
+    screen.driver.press("ctrl-a z");
+    screen.timeline(&items);
+    screen.driver.agent(json!({"status": "running"}));
+    screen.draw();
+    screen.driver.press("ctrl-a k");
+    screen.driver.press("g g");
+    let turn = "Edited 1 file and ran 2";
+    let row = screen.find(turn).y;
+    for _ in 0..2 {
+        screen.click(turn);
+        assert_eq!(screen.find(turn).y, row);
+    }
+
+    screen.driver.agent(json!({"status": "idle"}));
+    assert_eq!(screen.find(turn).y, row);
+    screen.driver.agent(json!({"status": "running"}));
+    screen.draw();
+    screen.driver.press("G");
+    screen.draw();
+    screen.driver.press("2 0 k");
+    screen.find("Part 17.");
+    screen.driver.agent(json!({"status": "idle"}));
+    screen.find("Part 29.");
 }
 
 #[test]

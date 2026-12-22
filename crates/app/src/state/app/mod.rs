@@ -264,6 +264,12 @@ impl App {
         Areas::new(self.window, &self.panes, self.widths)
     }
 
+    /// Asks for what the last draw found missing.
+    pub fn after_draw(&mut self) -> Vec<Effect> {
+        self.fill_history();
+        std::mem::take(&mut self.effects)
+    }
+
     /// The chat the chat pane shows.
     pub fn shown_chat(&self) -> ChatId {
         let workspace_id = self
