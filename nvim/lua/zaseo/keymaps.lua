@@ -1,0 +1,42 @@
+local map = vim.keymap.set
+
+vim.g.mapleader = " "
+
+map("i", "jk", "<Esc>")
+
+map("n", "<Tab>", "<Cmd>bnext<CR>", { desc = "Next buffer" })
+map("n", "<S-Tab>", "<Cmd>bprevious<CR>", { desc = "Previous buffer" })
+-- Most terminals send Tab for Ctrl-I, so jumping forward needs another key.
+map("n", "<C-n>", "<C-i>", { desc = "Jump forward" })
+map("n", "<leader>w", function()
+  require("zaseo.previews").close_current()
+end, { desc = "Close buffer" })
+map("n", "<Esc>", "<Cmd>nohlsearch<CR>")
+
+map("n", "gd", function()
+  require("zaseo.definition").go("textDocument/definition")
+end, { desc = "Go to definition" })
+map("n", "gy", function()
+  require("zaseo.definition").go("textDocument/typeDefinition")
+end, { desc = "Go to type definition" })
+map("n", "gI", function()
+  require("zaseo.definition").go("textDocument/implementation")
+end, { desc = "Go to implementation" })
+map("n", "gA", function()
+  vim.lsp.buf.references({ includeDeclaration = false })
+end, { desc = "References" })
+map("n", "gh", vim.lsp.buf.hover, { desc = "Hover" })
+map("n", "cd", vim.lsp.buf.rename, { desc = "Rename" })
+map("n", "g.", vim.lsp.buf.code_action, { desc = "Code action" })
+map("n", "]d", function()
+  vim.diagnostic.jump({ count = 1, float = true })
+end, { desc = "Next problem" })
+map("n", "[d", function()
+  vim.diagnostic.jump({ count = -1, float = true })
+end, { desc = "Previous problem" })
+map("n", "]c", function()
+  require("zaseo.signs").jump(1)
+end, { desc = "Next change" })
+map("n", "[c", function()
+  require("zaseo.signs").jump(-1)
+end, { desc = "Previous change" })
