@@ -11,6 +11,7 @@ mod process;
 mod pull_request;
 mod search;
 mod status;
+mod watch;
 
 pub mod testing;
 
@@ -27,3 +28,4 @@ pub use pull_request::{
 };
 pub use search::{Cancel, FileMatches, LineMatch, SearchOptions, SearchResults, search};
 pub use status::{Change, Staging, Status, StatusEntry, load_status};
+pub use watch::{Watcher, watch};
