@@ -17,4 +17,6 @@ done
 # Neovim finds language servers here first, then on PATH and in the project.
 servers="${XDG_DATA_HOME:-$HOME/.local/share}/zaseo/servers"
 mkdir -p "$servers"
-npm install --silent --no-audit --no-fund --prefix "$servers" @vtsls/language-server
+npm install --silent --ignore-scripts --no-audit --no-fund --prefix "$servers" @vtsls/language-server
+
+script/setup-parsers

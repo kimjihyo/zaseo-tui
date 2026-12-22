@@ -13,13 +13,9 @@ local GAP_TEXT = "⋯"
 
 local function highlight_as(buffer, path)
   local filetype = vim.filetype.match({ filename = path, buf = buffer })
-  if not filetype then
-    return
-  end
   -- Setting the filetype would start language servers on the diff.
-  local language = vim.treesitter.language.get_lang(filetype) or filetype
-  if not pcall(vim.treesitter.start, buffer, language) then
-    vim.bo[buffer].syntax = filetype
+  if filetype then
+    require("zaseo.syntax").start(buffer, filetype)
   end
 end
 

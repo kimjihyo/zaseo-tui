@@ -197,6 +197,27 @@ async fn a_diff_leads_to_the_line_it_shows() {
 }
 
 #[tokio::test]
+async fn an_open_diff_updates_in_place_and_a_closed_one_stays_closed() {
+    let mut editor = Editor::start(&[("a.txt", "one\n")]);
+    let updated = |text: &str| {
+        let mut updated = diff();
+        for line in &mut updated.lines {
+            line.text = text.to_string();
+        }
+        Command::UpdateDiff(updated)
+    };
+    editor.session.run(updated("too early"));
+    editor.session.run(Command::ShowDiff {
+        diff: diff(),
+        is_preview: true,
+    });
+    editor.sees("before").await;
+    editor.session.run(updated("fresh"));
+    editor.sees("fresh").await;
+    editor.no_longer_sees("before").await;
+}
+
+#[tokio::test]
 async fn a_visual_selection_gives_its_lines_in_order() {
     let mut editor = Editor::start(&[("a.txt", "one\ntwo\nthree\n")]);
     assert_eq!(editor.selection().await, None);

@@ -23,6 +23,7 @@ const FILES: &[(&str, &str)] = bundled![
     "lua/zaseo/options.lua",
     "lua/zaseo/previews.lua",
     "lua/zaseo/signs.lua",
+    "lua/zaseo/syntax.lua",
     "lua/zaseo/tabline.lua",
 ];
 

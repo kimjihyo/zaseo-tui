@@ -4,6 +4,7 @@ vim.opt.runtimepath:append(vim.env.ZASEO_TOOLS .. "/treesitter")
 
 require("zaseo.options")
 vim.cmd.colorscheme("zaseo")
+require("zaseo.syntax").setup()
 require("zaseo.keymaps")
 require("zaseo.tabline").setup()
 require("zaseo.previews").setup()

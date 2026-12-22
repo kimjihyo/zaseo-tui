@@ -1,0 +1,77 @@
+#!/bin/sh
+# Builds the parsers that color code in the editor. Neovim brings its own for
+# Lua, Markdown, C and Vim; languages without one use Vim's regex syntax.
+set -eu
+
+tools="${XDG_DATA_HOME:-$HOME/.local/share}/zaseo/treesitter"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$tools/parser"
+
+# Downloads a grammar into a directory of its own, without running its scripts.
+download() {
+    mkdir -p "$work/$1"
+    (
+        cd "$work/$1"
+        npm pack --silent --ignore-scripts "$2" >/dev/null
+        tar -xzf ./*.tgz
+    )
+}
+
+# language, then the directory with the generated parser
+build() {
+    source="$work/$2/src"
+    set -- "$1" "$source/parser.c"
+    [ -f "$source/scanner.c" ] && set -- "$@" "$source/scanner.c"
+    language="$1"
+    shift
+    cc -shared -fPIC -Os -w -I "$source" -o "$work/$language.so" "$@"
+    mv "$work/$language.so" "$tools/parser/$language.so"
+}
+
+# language, then the queries that together color it; later ones win
+queries() {
+    language="$1"
+    shift
+    mkdir -p "$tools/queries/$language"
+    # Neovim doesn't have this predicate.
+    (cd "$work" && cat "$@") | sed 's/(#is-not? local)//' \
+        >"$tools/queries/$language/highlights.scm"
+}
+
+language() {
+    download "$1" "$2"
+    build "$1" "$1/package"
+    queries "$1" "$1/package/queries/highlights.scm"
+}
+
+echo "Building parsers…"
+language json tree-sitter-json@0.24.8 &
+language css tree-sitter-css@0.25.0 &
+language html tree-sitter-html@0.23.2 &
+language rust tree-sitter-rust@0.24.0 &
+language go tree-sitter-go@0.25.0 &
+language bash tree-sitter-bash@0.25.1 &
+language python tree-sitter-python@0.25.0 &
+language yaml @tree-sitter-grammars/tree-sitter-yaml@0.7.1 &
+language toml @tree-sitter-grammars/tree-sitter-toml@0.7.0 &
+language javascript tree-sitter-javascript@0.25.0 &
+download typescript tree-sitter-typescript@0.23.2
+build typescript typescript/package/typescript &
+build tsx typescript/package/tsx &
+wait
+
+javascript="javascript/package/queries/highlights.scm"
+jsx="javascript/package/queries/highlights-jsx.scm"
+typescript="typescript/package/queries/highlights.scm"
+queries javascript "$javascript" "$jsx"
+queries typescript "$javascript" "$typescript"
+queries tsx "$javascript" "$jsx" "$typescript"
+
+for language in json css html rust go bash python yaml toml javascript typescript tsx; do
+    if [ ! -s "$tools/queries/$language/highlights.scm" ] || [ ! -f "$tools/parser/$language.so" ]; then
+        echo "No parser for $language" >&2
+        failed=1
+    fi
+done
+exit "${failed:-0}"
