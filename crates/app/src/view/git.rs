@@ -135,6 +135,7 @@ fn draw_change_rows(app: &mut App, frame: &mut Frame, area: Rect, is_list_focuse
     if rows.is_empty() {
         let message = match app.root.changes.status() {
             Some(_) => "No changes",
+            None if app.root.changes.is_outside_git => "Not a git repository",
             None => "Loading…",
         };
         list::draw_message(frame, area, message);

@@ -62,7 +62,15 @@ pub struct Status {
     pub entries: Vec<StatusEntry>,
 }
 
-pub fn load_status(root: &Path) -> Result<Status> {
+pub(crate) fn is_repository(root: &Path) -> bool {
+    root.ancestors().any(|path| path.join(".git").exists())
+}
+
+/// `None` if this isn't a git repository.
+pub fn load_status(root: &Path) -> Result<Option<Status>> {
+    if !is_repository(root) {
+        return Ok(None);
+    }
     let output = git(
         root,
         &[
@@ -73,7 +81,7 @@ pub fn load_status(root: &Path) -> Result<Status> {
             "-z",
         ],
     )?;
-    Ok(parse(&output))
+    Ok(Some(parse(&output)))
 }
 
 fn parse(output: &str) -> Status {
@@ -183,7 +191,7 @@ mod tests {
         repo.write("work.rs", "2\n");
         repo.write("dir/한글.rs", "1\n");
         std::fs::remove_file(repo.path().join("gone.rs")).unwrap();
-        let status = load_status(repo.path()).unwrap();
+        let status = load_status(repo.path()).unwrap().unwrap();
         assert_eq!(status.branch.as_deref(), Some("main"));
         assert_eq!(
             summary(&status),
@@ -218,5 +226,11 @@ mod tests {
     #[test]
     fn a_detached_head_has_no_branch() {
         assert_eq!(parse("# branch.head (detached)\0").branch, None);
+    }
+
+    #[test]
+    fn a_plain_directory_has_no_status() {
+        let directory = tempfile::tempdir().unwrap();
+        assert_eq!(load_status(directory.path()).unwrap(), None);
     }
 }

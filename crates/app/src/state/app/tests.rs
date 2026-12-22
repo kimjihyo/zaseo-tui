@@ -106,11 +106,11 @@ impl Driver {
                 staging: Staging::Unstaged,
             })
             .collect();
-        self.finish(Outcome::Status(Status {
+        self.finish(Outcome::Status(Some(Status {
             branch: Some("main".into()),
             entries,
             ..Status::default()
-        }));
+        })));
     }
 
     pub fn directory(&mut self, directory: &str, entries: &[(&str, bool)]) {

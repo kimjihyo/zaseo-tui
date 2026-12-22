@@ -82,7 +82,8 @@ impl App {
 
     fn finish_shown_job(&mut self, outcome: Outcome) {
         match outcome {
-            Outcome::Status(status) => self.take_status(status),
+            Outcome::Status(Some(status)) => self.take_status(status),
+            Outcome::Status(None) => self.root.changes.leave_git(),
             Outcome::History(history) => self.root.commits.set_history(history),
             Outcome::CommitFiles { sha, files } => self.root.commits.set_files(sha, files),
             Outcome::Diff {

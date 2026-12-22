@@ -236,7 +236,7 @@ mod tests {
         let repo = TestRepo::new();
         repo.commit("base", &[("a b.rs", "one\ntwo\n--three\n")]);
         repo.write("a b.rs", "one\n2\n++three\n");
-        let entry = load_status(repo.path()).unwrap().entries.remove(0);
+        let entry = load_status(repo.path()).unwrap().unwrap().entries.remove(0);
         let diff = worktree_diff(repo.path(), &entry).unwrap();
         assert_eq!(diff.path, "a b.rs");
         assert_eq!((diff.additions, diff.deletions), (2, 2));
@@ -250,7 +250,7 @@ mod tests {
     fn an_untracked_file_is_all_additions() {
         let repo = TestRepo::new();
         repo.write("new.rs", "one\ntwo\n");
-        let entry = load_status(repo.path()).unwrap().entries.remove(0);
+        let entry = load_status(repo.path()).unwrap().unwrap().entries.remove(0);
         let diff = worktree_diff(repo.path(), &entry).unwrap();
         assert_eq!((diff.path.as_str(), diff.change), ("new.rs", Change::Added));
         assert_eq!(rendered(&diff), ["1+one", "2+two"]);

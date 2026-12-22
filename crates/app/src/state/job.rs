@@ -144,7 +144,8 @@ pub enum Job {
 /// What a finished job found.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    Status(Status),
+    /// `None` if the root isn't a git repository.
+    Status(Option<Status>),
     History(History),
     CommitFiles {
         sha: String,

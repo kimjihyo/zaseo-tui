@@ -45,6 +45,8 @@ pub enum ChangeRow<'a> {
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     status: Option<Status>,
+    /// The root isn't a git repository, so there is no status to wait for.
+    pub is_outside_git: bool,
     colors: HashMap<String, Change>,
     /// Working tree diffs the editor has open, to update when files change.
     open_diffs: BTreeMap<String, StatusEntry>,
@@ -72,7 +74,14 @@ impl Changes {
         self.colors.get(path).copied()
     }
 
+    pub fn leave_git(&mut self) {
+        self.status = None;
+        self.colors.clear();
+        self.is_outside_git = true;
+    }
+
     pub fn set_status(&mut self, status: Status) {
+        self.is_outside_git = false;
         let selected = match self.selected() {
             Some(ChangeRow::File(entry)) => Some(entry.path.clone()),
             _ => None,

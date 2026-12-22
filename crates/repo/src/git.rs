@@ -92,6 +92,7 @@ mod tests {
     fn staging(repo: &TestRepo) -> Vec<(String, Staging)> {
         load_status(repo.path())
             .unwrap()
+            .unwrap()
             .entries
             .into_iter()
             .map(|entry| (entry.path, entry.staging))
@@ -129,7 +130,7 @@ mod tests {
         repo.write("a.rs", "2\n");
         stage_all(repo.path()).unwrap();
         repo.write("a.rs", "3\n");
-        let entry = load_status(repo.path()).unwrap().entries.remove(0);
+        let entry = load_status(repo.path()).unwrap().unwrap().entries.remove(0);
         restore(repo.path(), &entry).unwrap();
         assert_eq!(staging(&repo), []);
         let restored = std::fs::read_to_string(repo.path().join("a.rs")).unwrap();
@@ -144,7 +145,7 @@ mod tests {
         let url = remote.path().display().to_string();
         repo.git(&["remote", "add", "origin", &url]);
         push(repo.path(), "main", false).unwrap();
-        let status = load_status(repo.path()).unwrap();
+        let status = load_status(repo.path()).unwrap().unwrap();
         assert_eq!(status.upstream.as_deref(), Some("origin/main"));
         pull(repo.path()).unwrap();
         fetch(repo.path()).unwrap();
