@@ -269,3 +269,13 @@ async fn quitting_gives_the_terminal_back_and_remembers_the_layout() {
         serde_json::from_str(&std::fs::read_to_string(state).unwrap()).unwrap();
     assert_eq!(state["panes"], json!(["chat", "panel", "editor"]));
 }
+
+/// An interactive shell on our terminal takes it away from us.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_users_shell_runs_away_from_the_terminal() {
+    let script = "echo \"terminal: $(ps -o tty= -p $$)\" >&2; exit 1";
+    let zaseo = Zaseo::start_with_shell(script).await;
+    zaseo.see("demo-chat").await;
+    zaseo.type_text(&format!("{PREFIX}r"));
+    zaseo.see("terminal: ?").await;
+}

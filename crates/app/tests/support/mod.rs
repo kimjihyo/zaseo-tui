@@ -1,7 +1,9 @@
 //! Runs the real program on a pseudo-terminal, against a stand-in daemon, and
 //! reads its screen the way a person would.
 
+use std::fs::Permissions;
 use std::io::{Read as _, Write};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -33,6 +35,11 @@ pub(crate) struct Zaseo {
 impl Zaseo {
     /// Starts in a repository with one commit and one changed file.
     pub(crate) async fn start() -> Self {
+        Self::start_with_shell("exec /bin/sh \"$@\"").await
+    }
+
+    /// Starts with a script in place of the user's shell.
+    pub(crate) async fn start_with_shell(script: &str) -> Self {
         let repo = TestRepo::new();
         repo.commit("first commit", &[("src/main.txt", "alpha\nneedle\n")]);
         repo.write("src/main.txt", "alpha\nneedle\nadded\n");
@@ -46,6 +53,9 @@ impl Zaseo {
              [editor]\nhas_language_servers = false\n[terminal]\nshell = \"/bin/sh\"\n"
         );
         std::fs::write(config.join("config.toml"), settings).unwrap();
+        let shell = home.path().join("shell");
+        std::fs::write(&shell, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&shell, Permissions::from_mode(0o755)).unwrap();
         let mut zaseo = Self::spawn(daemon, repo, home);
         zaseo.answer_daemon().await;
         zaseo
@@ -244,7 +254,7 @@ fn command(daemon: &FakeDaemon, directory: &Path, home: &Path) -> CommandBuilder
     command.cwd(directory);
     command.env("TERM", "xterm-256color");
     command.env("PASEO_HOME", daemon.config().home);
-    command.env("SHELL", "/bin/sh");
+    command.env("SHELL", home.join("shell"));
     command.env("LC_TERMINAL", "iTerm2");
     command.env("LC_TERMINAL_VERSION", "3.7.9");
     command.env_remove("TMUX");

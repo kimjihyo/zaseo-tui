@@ -91,7 +91,9 @@ fn draw_confirm(app: &mut App, frame: &mut Frame, confirm: &Confirm) {
 
 fn draw_prompt(app: &mut App, frame: &mut Frame, prompt: &Prompt) {
     let window = frame.area();
-    let width = DIALOG_WIDTH.min(window.width.saturating_sub(4)) - 4;
+    let width = DIALOG_WIDTH
+        .min(window.width.saturating_sub(4))
+        .saturating_sub(4);
     let wrapped = prompt.text.wrap(usize::from(width));
     let rows = u16::try_from(wrapped.rows.len()).unwrap_or(u16::MAX);
     let area = open_box(

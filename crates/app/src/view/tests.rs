@@ -816,7 +816,7 @@ fn long_histories_scroll_and_say_how_much_is_below() {
 
 #[test]
 fn no_window_is_too_small_to_draw() {
-    let scenes: [fn(&mut Screen); 9] = [
+    let scenes: [fn(&mut Screen); 10] = [
         |screen| screen.timeline(&conversation()),
         |screen| {
             screen.driver.press("ctrl-a g i");
@@ -835,6 +835,7 @@ fn no_window_is_too_small_to_draw() {
         search,
         |screen| drop(screen.driver.press("ctrl-a p")),
         |screen| drop(screen.driver.press("ctrl-a ?")),
+        |screen| drop(screen.driver.press("ctrl-a N down enter")),
         |screen| drop(screen.driver.press("ctrl-`")),
         |screen| {
             screen.driver.agent(json!({"pendingPermissions": [

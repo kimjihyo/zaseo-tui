@@ -1605,6 +1605,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "process-wrap"
+version = "11.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a09c5e166b18572c1a5a18ba88b6626bb6c869fb63f1f20da7246b173e9e140"
+dependencies = [
+ "indexmap",
+ "nix 0.32.0",
+]
+
+[[package]]
 name = "psm"
 version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2952,6 +2962,7 @@ dependencies = [
  "grep-searcher",
  "ignore",
  "notify",
+ "process-wrap",
  "serde",
  "serde_json",
  "tempfile",
