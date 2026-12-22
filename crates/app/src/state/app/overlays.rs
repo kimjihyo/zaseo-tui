@@ -53,6 +53,8 @@ impl App {
             }
             return;
         } else {
+            let copied = prompt.text.clip(key);
+            self.effects.extend(copied.map(Effect::Copy));
             prompt.text.handle(key);
         }
         self.overlay = Some(Overlay::Prompt(prompt));
@@ -86,6 +88,8 @@ impl App {
                 picker.cursor.apply(motion, None, count);
             }
             None => {
+                let copied = picker.query.clip(key);
+                self.effects.extend(copied.map(Effect::Copy));
                 if picker.query.handle(key) {
                     self.picker_query_changed(picker);
                     return;

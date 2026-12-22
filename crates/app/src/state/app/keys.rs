@@ -130,7 +130,10 @@ impl App {
             _ => {}
         }
         if let Some(text) = self.focused_text() {
-            if text.handle(key) {
+            let copied = text.clip(key);
+            let is_known = text.handle(key);
+            self.effects.extend(copied.map(Effect::Copy));
+            if is_known {
                 self.text_changed();
             }
             return;

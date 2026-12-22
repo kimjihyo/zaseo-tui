@@ -6,7 +6,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr as _;
 
 use super::list::List;
-use super::text::{bold, cut, printable, span, spread, truncate, wrap};
+use super::text::{bold, cut, input_rows, printable, span, spread, truncate, wrap};
 use super::{list, theme};
 use crate::input::keymap::{BINDINGS, Context};
 use crate::state::app::{App, Hit, HitTarget};
@@ -107,10 +107,7 @@ fn draw_prompt(app: &mut App, frame: &mut Frame, prompt: &Prompt) {
         height: text_height,
         ..area
     };
-    let shown = wrapped.rows.iter().skip(first);
-    let lines: Vec<Line> = shown
-        .map(|row| Line::from(span(row.clone(), theme::TEXT)))
-        .collect();
+    let lines: Vec<Line> = input_rows(&wrapped).skip(first).collect();
     frame.render_widget(Paragraph::new(lines), text_area);
     let hint_area = Rect {
         y: area.bottom().saturating_sub(1),
@@ -134,12 +131,10 @@ fn draw_prompt(app: &mut App, frame: &mut Frame, prompt: &Prompt) {
 fn draw_picker(app: &mut App, frame: &mut Frame, picker: &mut Picker) {
     let area = open_box(app, frame, picker.title, PICKER_WIDTH, PICKER_HEIGHT);
     let query = picker.query.wrap(usize::from(u16::MAX));
-    let text = query.rows.first().cloned().unwrap_or_default();
+    let mut line = input_rows(&query).next().unwrap_or_default();
+    line.spans.insert(0, span("❯ ", theme::ACCENT));
     let query_area = Rect { height: 1, ..area };
-    frame.render_widget(
-        Line::from(vec![span("❯ ", theme::ACCENT), span(text, theme::TEXT)]),
-        query_area,
-    );
+    frame.render_widget(line, query_area);
     let rows_area = Rect {
         y: area.y + 1,
         height: area.height.saturating_sub(1),

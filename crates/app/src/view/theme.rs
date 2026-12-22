@@ -34,6 +34,8 @@ pub(super) const SEARCH_MATCH: Color = hex(0x001C_4A5B);
 pub(super) const CODE: Color = hex(0x00A5_D6FF);
 pub(super) const HEADING: Color = hex(0x0079_C0FF);
 
+/// `selection` in `nvim/colors/zaseo.lua`.
+pub(super) const TEXT_SELECTION: Color = hex(0x0026_455A);
 pub(super) const SHIMMER: Color = hex(0x00FF_FFFF);
 
 const GRAPH: [Color; 5] = [

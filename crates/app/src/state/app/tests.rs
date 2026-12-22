@@ -820,6 +820,33 @@ fn the_app_wakes_up_for_the_light_only_while_an_agent_works() {
 }
 
 #[test]
+fn everything_in_an_input_is_selected_copied_and_replaced() {
+    for open in [
+        "ctrl-cmd-i",
+        "ctrl-a /",
+        "ctrl-a g i",
+        "ctrl-a e a",
+        "cmd-p",
+    ] {
+        let mut driver = Driver::connected();
+        driver.press(open);
+        driver.press("cmd-a backspace");
+        driver.type_text("old text");
+        let copied = Effect::Copy("old text".into());
+        let effects = driver.press("cmd-a cmd-c");
+        assert!(effects.contains(&copied), "{open}: {effects:?}");
+        driver.type_text("new");
+        let effects = driver.press("cmd-a cmd-x");
+        assert!(effects.contains(&Effect::Copy("new".into())), "{open}");
+        let effects = driver.press("cmd-a cmd-c");
+        assert!(
+            !effects.iter().any(|it| matches!(it, Effect::Copy(_))),
+            "{open}"
+        );
+    }
+}
+
+#[test]
 fn quitting_with_unsaved_files_asks_first() {
     let mut driver = Driver::connected();
     assert!(driver.press("ctrl-a q").contains(&Effect::Quit));

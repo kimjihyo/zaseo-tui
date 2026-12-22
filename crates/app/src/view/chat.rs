@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use zaseo_paseo::{AgentStatus, Item, PermissionDetail};
 
 use super::shimmer::shimmer;
-use super::text::{cut, printable, span, spread, truncate, wrap};
+use super::text::{cut, input_rows, printable, span, spread, truncate, wrap};
 use super::{draw_pane, markdown, theme, timeline};
 use crate::state::app::{App, Hit, HitTarget};
 use crate::state::chats::ChatId;
@@ -417,12 +417,7 @@ fn draw_input(
         frame.render_widget(Line::from(hint), text_area);
     }
     let first = wrapped.first_row(inside.height);
-    let rows: Vec<Line> = wrapped
-        .rows
-        .iter()
-        .skip(first)
-        .map(|row| Line::from(span(row.clone(), theme::TEXT)))
-        .collect();
+    let rows: Vec<Line> = input_rows(wrapped).skip(first).collect();
     if !is_empty {
         frame.render_widget(Paragraph::new(rows), text_area);
     }

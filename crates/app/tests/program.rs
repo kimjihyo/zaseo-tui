@@ -99,6 +99,10 @@ async fn cmd_p_finds_a_file_from_the_editor_in_iterm() {
     zaseo.type_text(&format!("{PREFIX}l{PREFIX}l"));
     // cmd-p, as iTerm2 names it while the Korean input source is on.
     zaseo.press_in_iterm("0x3154-0x100000");
+    zaseo.type_text("zebra");
+    zaseo.see("Nothing matches").await;
+    // cmd-a, so that what is typed next replaces it.
+    zaseo.press_in_iterm("0x3141-0x100000");
     zaseo.type_text("main");
     zaseo.see("src/main.txt").await;
     zaseo.type_text("\r");

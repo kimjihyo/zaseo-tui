@@ -211,6 +211,27 @@ fn a_working_agent_shimmers_in_the_chat_and_the_workspace_list() {
 }
 
 #[test]
+fn the_selection_shows_in_every_kind_of_input() {
+    for open in [
+        "ctrl-cmd-i",
+        "ctrl-a /",
+        "ctrl-a g i",
+        "ctrl-a e a",
+        "cmd-p",
+    ] {
+        let mut screen = Screen::new(170, 24);
+        screen.driver.press(open);
+        screen.driver.type_text("zebra");
+        for (key, is_marked) in [("cmd-a", true), ("right", false)] {
+            screen.driver.press(key);
+            let position = screen.find("zebra");
+            let background = screen.terminal.backend().buffer()[position].bg;
+            assert_eq!(background == theme::TEXT_SELECTION, is_marked, "{open}");
+        }
+    }
+}
+
+#[test]
 fn a_question_with_several_answers() {
     let mut screen = Screen::new(80, 24);
     screen.driver.press("ctrl-a z");

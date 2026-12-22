@@ -5,7 +5,7 @@ use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr as _;
 
 use super::list::List;
-use super::text::{count, cut, printable, span, spread};
+use super::text::{count, cut, input_rows, printable, span, spread};
 use super::{list, theme};
 use crate::state::app::{App, Hit, HitTarget};
 use crate::state::panes::Focus;
@@ -57,21 +57,27 @@ fn draw_field(app: &mut App, frame: &mut Frame, area: Rect, field: Field) {
     );
     let text = app.root.search.field(field);
     // One line that scrolls sideways to keep the cursor in it.
-    let wrapped = text.wrap(usize::from(u16::MAX));
+    let mut wrapped = text.wrap(usize::from(u16::MAX));
+    if !is_editing {
+        wrapped.selected.fill(0..0);
+    }
     let width = usize::from(input.width.saturating_sub(1));
     let hidden = wrapped.cursor_column.saturating_sub(width);
-    let line = wrapped.rows.first().map(String::as_str).unwrap_or_default();
+    let line = input_rows(&wrapped).next().unwrap_or_default();
     let mut skipped = 0;
-    let shown: String = line
-        .chars()
-        .skip_while(|character| {
-            let is_hidden = skipped < hidden;
-            skipped += character.to_string().width();
-            is_hidden
+    let shown: Vec<Span> = line
+        .into_iter()
+        .map(|part| {
+            let rest = part.content.chars().skip_while(|character| {
+                let is_hidden = skipped < hidden;
+                skipped += character.to_string().width();
+                is_hidden
+            });
+            Span::styled(rest.collect::<String>(), part.style)
         })
         .collect();
     let style = Style::new().fg(theme::TEXT).bg(theme::RAISED);
-    frame.render_widget(Line::from(Span::styled(shown, style)).style(style), input);
+    frame.render_widget(Line::from(shown).style(style), input);
     app.hits.push(Hit {
         area,
         target: HitTarget::SearchField(field),

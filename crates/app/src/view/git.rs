@@ -6,7 +6,7 @@ use ratatui::widgets::Paragraph;
 use zaseo_repo::{Commit, Staging, Status, StatusEntry};
 
 use super::list::List;
-use super::text::{bold, cut, printable, span, spread};
+use super::text::{bold, cut, input_rows, printable, span, spread};
 use super::{list, theme};
 use crate::state::app::{App, Hit, HitTarget};
 use crate::state::changes::ChangeRow;
@@ -83,9 +83,12 @@ fn draw_changes(app: &mut App, frame: &mut Frame, area: Rect) {
     let lines: Vec<Line> = if is_empty && !is_writing {
         vec![Line::from(span(" Commit message (i)", theme::DISABLED))]
     } else {
-        let rows = wrapped.rows.iter().skip(first);
-        rows.map(|row| Line::from(span(format!(" {row}"), theme::TEXT)))
-            .collect()
+        let rows = input_rows(&wrapped).skip(first);
+        rows.map(|mut row| {
+            row.spans.insert(0, Span::raw(" "));
+            row
+        })
+        .collect()
     };
     frame.render_widget(Paragraph::new(lines), editor);
     app.hits.push(Hit {

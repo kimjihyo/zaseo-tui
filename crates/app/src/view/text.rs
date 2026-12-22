@@ -1,7 +1,12 @@
+use std::ops::Range;
+
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
+
+use super::theme;
+use crate::state::text_area::Wrapped;
 
 pub(super) fn span(text: impl Into<String>, color: Color) -> Span<'static> {
     Span::styled(text.into(), Style::new().fg(color))
@@ -37,6 +42,20 @@ pub(super) fn truncate(text: &str, width: usize) -> String {
         shown.push('…');
     }
     shown
+}
+
+/// The rows of a text being edited, with the selection marked.
+pub(super) fn input_rows(wrapped: &Wrapped) -> impl Iterator<Item = Line<'static>> {
+    let rows = wrapped.rows.iter().zip(&wrapped.selected);
+    rows.map(|(row, selected)| {
+        let part = |range: Range<usize>| row.get(range).unwrap_or_default().to_string();
+        let marked = Style::new().fg(theme::TEXT).bg(theme::TEXT_SELECTION);
+        Line::from(vec![
+            span(part(0..selected.start), theme::TEXT),
+            Span::styled(part(selected.clone()), marked),
+            span(part(selected.end..row.len()), theme::TEXT),
+        ])
+    })
 }
 
 /// Tabs and control characters would upset the terminal.
