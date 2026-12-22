@@ -64,6 +64,8 @@ async fn a_picture_in_a_message_goes_to_the_terminal() {
     zaseo
         .see("\u{10eeee}\u{305}\u{305}\u{10eeee}\u{305}\u{30d}")
         .await;
+    zaseo.type_text(&format!("{PREFIX}q"));
+    zaseo.receive("\x1b_Ga=d,d=I,q=2,i=1\x1b").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

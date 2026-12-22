@@ -42,7 +42,7 @@ impl Work {
         let mut work = Self::default();
         let (mut edited, mut read) = (HashSet::new(), HashSet::new());
         for item in items {
-            let Item::Tool(call) = item else { continue };
+            let Some(call) = work_of(item) else { continue };
             match &call.detail {
                 _ if is_paseo_tool(&call.name) => work.paseo_calls += 1,
                 ToolDetail::Edit { path, .. } | ToolDetail::Write { path, .. } => {
@@ -212,18 +212,11 @@ impl<'a> Arranger<'a, '_> {
 
     fn add_items(&mut self, items: &[Numbered<'a>], depth: usize, is_running: bool) {
         for run in items.chunk_by(|(_, item), (_, next)| is_step(item) && is_step(next)) {
-            let Some((number, item)) = run.first() else {
-                continue;
-            };
-            let calls: Vec<&ToolCall> = run
-                .iter()
-                .filter_map(|(_, item)| match item {
-                    Item::Tool(call) => Some(call),
-                    _ => None,
-                })
-                .collect();
-            let (true, Some(first)) = (run.len() > 1, calls.first()) else {
-                self.push(Place::item(*number), depth, Row::Item(item));
+            let calls: Vec<&ToolCall> = run.iter().filter_map(|(_, item)| work_of(item)).collect();
+            let ([(number, _), _, ..], Some(first)) = (run, calls.first()) else {
+                for (number, item) in run {
+                    self.push(Place::item(*number), depth, Row::Item(item));
+                }
                 continue;
             };
             let id = format!("steps:{}", first.call_id);
@@ -267,6 +260,14 @@ fn visible<'a>(body: &[Numbered<'a>]) -> Vec<Numbered<'a>> {
         })
         .copied()
         .collect()
+}
+
+/// The call an entry is, unless it only tells that something else ended.
+fn work_of(item: &Item) -> Option<&ToolCall> {
+    match item {
+        Item::Tool(call) if call.name != "task_notification" => Some(call),
+        _ => None,
+    }
 }
 
 fn is_reply(item: &Item) -> bool {
@@ -413,6 +414,30 @@ mod tests {
     fn a_turn_whose_question_is_not_loaded_folds_only_its_steps() {
         let items = [says("before"), runs("a"), runs("b"), says("done")];
         assert_eq!(outline(&items, false, &[]), ["before", "steps:a", "done"]);
+    }
+
+    #[test]
+    fn a_notification_is_not_work_but_shows_among_the_steps() {
+        let detail = ToolDetail::Text {
+            label: String::new(),
+            text: String::new(),
+        };
+        let told = tool("n", "task_notification", ToolStatus::Completed, detail);
+        let items = [user("q"), told.clone(), runs("a")];
+        assert_eq!(
+            outline(&items, true, &["steps:a"]),
+            ["> q", "steps:a", "  n", "  a"]
+        );
+        let entries = arrange(&items, 0, true, |_| false);
+        let Some(Row::Steps(fold)) = entries.last().map(|entry| &entry.row) else {
+            panic!("{entries:?}");
+        };
+        assert_eq!((fold.work.other_tools, fold.only.is_some()), (0, true));
+        let items = [user("q"), thinks(), told, thinks()];
+        assert_eq!(
+            outline(&items, true, &[]),
+            ["> q", "thought", "n", "thought"]
+        );
     }
 
     #[test]
