@@ -1,12 +1,14 @@
 use std::io::{Stdout, stdout};
 
 use anyhow::Result;
+use base64::Engine as _;
 use crossterm::cursor::{SetCursorStyle, Show};
 use crossterm::event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
     KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
+use crossterm::style::Print;
 use crossterm::terminal::{
     BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
     SetTitle, disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement,
@@ -14,6 +16,8 @@ use crossterm::terminal::{
 use ratatui::backend::CrosstermBackend;
 use zaseo_editor::CursorShape;
 
+use crate::input::iterm;
+use crate::input::key::Key;
 use crate::state::app::App;
 use crate::state::panes::Focus;
 use crate::view::View;
@@ -27,7 +31,7 @@ pub(super) struct Terminal {
 }
 
 impl Terminal {
-    pub(super) fn open() -> Result<Self> {
+    pub(super) fn open(left_to_terminal: &[Key]) -> Result<Self> {
         let previous_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |panic| {
             give_back();
@@ -44,6 +48,9 @@ impl Terminal {
         if supports_keyboard_enhancement().unwrap_or(false) {
             let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
             execute!(stdout(), PushKeyboardEnhancementFlags(flags))?;
+        }
+        if is_iterm() {
+            map_iterm_keys(&iterm::key_map(left_to_terminal))?;
         }
         Ok(Self {
             screen: ratatui::Terminal::new(CrosstermBackend::new(stdout()))?,
@@ -110,8 +117,25 @@ impl Drop for Terminal {
     }
 }
 
+fn is_iterm() -> bool {
+    let is = |name, value| std::env::var(name).is_ok_and(|current| current == value);
+    let is_multiplexed = std::env::var_os("TMUX").is_some();
+    !is_multiplexed && (is("LC_TERMINAL", "iTerm2") || is("TERM_PROGRAM", "iTerm.app"))
+}
+
+/// Replaces the key mappings of this session alone. iTerm2 asks the user the
+/// first time.
+fn map_iterm_keys(mappings: &serde_json::Value) -> std::io::Result<()> {
+    let mappings = base64::engine::general_purpose::STANDARD.encode(mappings.to_string());
+    let sequence = format!("\x1b]1337;SetProfileProperty=Keyboard Map={mappings}\x07");
+    execute!(stdout(), Print(sequence))
+}
+
 /// Undoes everything, as far as the terminal still listens.
 fn give_back() {
+    if is_iterm() {
+        map_iterm_keys(&serde_json::json!({})).ok();
+    }
     execute!(
         stdout(),
         PopKeyboardEnhancementFlags,

@@ -56,6 +56,9 @@ impl TextArea {
 
     /// Edits or moves. Says whether the key meant anything here.
     pub fn handle(&mut self, key: Key) -> bool {
+        if key.command {
+            return self.handle_command(key.code);
+        }
         match (key.code, key.ctrl, key.alt) {
             (Code::Char('b') | Code::Left, _, true) => self.cursor = self.word_start(),
             (Code::Char('f') | Code::Right, _, true) => self.cursor = self.word_end(),
@@ -78,6 +81,19 @@ impl TextArea {
                 Some(character) => self.insert(character.encode_utf8(&mut [0; 4])),
                 None => return false,
             },
+        }
+        true
+    }
+
+    fn handle_command(&mut self, code: Code) -> bool {
+        match code {
+            Code::Left => self.cursor = self.line_start(),
+            Code::Right => self.cursor = self.line_end(),
+            Code::Up => self.cursor = 0,
+            Code::Down => self.cursor = self.text.len(),
+            Code::Backspace => self.delete_to(self.line_start()),
+            Code::Delete => self.delete_to(self.line_end()),
+            _ => return false,
         }
         true
     }
@@ -223,6 +239,8 @@ mod tests {
         assert_eq!(edit("one\ntwo", "ctrl-u backspace"), "one|");
         assert_eq!(edit("one two", "home alt-f ctrl-k"), "one|");
         assert_eq!(edit("👨‍👩‍👧", "left delete"), "|");
+        assert_eq!(edit("one\ntwo", "cmd-left x cmd-right y"), "one\nxtwoy|");
+        assert_eq!(edit("one\ntwo", "cmd-backspace cmd-up x"), "x|one\n");
     }
 
     #[test]
@@ -252,5 +270,6 @@ mod tests {
     fn keys_that_mean_nothing_are_refused() {
         assert!(!TextArea::default().handle(Key::parse("ctrl-x").unwrap()));
         assert!(!TextArea::default().handle(Key::parse("tab").unwrap()));
+        assert!(!TextArea::default().handle(Key::parse("cmd-b").unwrap()));
     }
 }

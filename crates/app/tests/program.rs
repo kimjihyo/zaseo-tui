@@ -93,6 +93,19 @@ async fn a_search_leads_into_the_file() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn cmd_p_finds_a_file_from_the_editor_in_iterm() {
+    let zaseo = Zaseo::start().await;
+    zaseo.see("demo-space").await;
+    zaseo.type_text(&format!("{PREFIX}l{PREFIX}l"));
+    // cmd-p, as iTerm2 names it while the Korean input source is on.
+    zaseo.press_in_iterm("0x3154-0x100000");
+    zaseo.type_text("main");
+    zaseo.see("src/main.txt").await;
+    zaseo.type_text("\r");
+    zaseo.see("needle").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_shell_runs_in_the_workspace() {
     let zaseo = Zaseo::start().await;
     zaseo.type_text(&format!("{PREFIX}t"));
@@ -112,6 +125,7 @@ async fn quitting_gives_the_terminal_back_and_remembers_the_layout() {
     zaseo.type_text(&format!("{PREFIX}q"));
     assert!(zaseo.wait_for_exit().await);
     assert!(!zaseo.contents().contains("ctrl-a ? help"));
+    assert_eq!(zaseo.iterm_mappings(), json!({}));
     let state = zaseo.home.path().join("state/zaseo/state.json");
     let state: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(state).unwrap()).unwrap();

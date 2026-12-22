@@ -79,7 +79,7 @@ async fn run_app(directory: Option<PathBuf>) -> Result<()> {
         saved,
         session_id: session_id(),
     });
-    let mut terminal = Terminal::open()?;
+    let mut terminal = Terminal::open(&config.keys.left_to_terminal)?;
     let result = world.run(app, &mut terminal, receiver).await;
     terminal.close();
     result

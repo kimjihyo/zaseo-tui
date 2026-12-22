@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+
+use crate::input::key::Key;
 
 /// What `~/.config/zaseo/config.toml` can set.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -10,6 +12,7 @@ pub(super) struct Config {
     pub paseo: PaseoConfig,
     pub editor: EditorConfig,
     pub terminal: TerminalConfig,
+    pub keys: KeysConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -56,6 +59,23 @@ pub(super) struct TerminalConfig {
     pub shell: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct KeysConfig {
+    /// Shortcuts that keep their meaning in iTerm2, like `cmd-t`.
+    #[serde(deserialize_with = "read_keys")]
+    pub left_to_terminal: Vec<Key>,
+}
+
+fn read_keys<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Key>, D::Error> {
+    let names = Vec::<String>::deserialize(deserializer)?;
+    let parse = |name: String| {
+        Key::parse(&name)
+            .ok_or_else(|| serde::de::Error::custom(format!("`{name}` isn't the name of a key")))
+    };
+    names.into_iter().map(parse).collect()
+}
+
 impl Config {
     pub(super) fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
@@ -87,5 +107,12 @@ mod tests {
         let error = format!("{:#}", Config::load(&path).unwrap_err());
         assert!(error.contains("config.toml"), "{error}");
         assert!(error.contains("comand"), "{error}");
+
+        std::fs::write(&path, "[keys]\nleft_to_terminal = [\"cmd-t\"]\n").unwrap();
+        let keys = Config::load(&path).unwrap().keys.left_to_terminal;
+        assert_eq!(keys, [Key::parse("cmd-t").unwrap()]);
+        std::fs::write(&path, "[keys]\nleft_to_terminal = [\"cmmd-t\"]\n").unwrap();
+        let error = format!("{:#}", Config::load(&path).unwrap_err());
+        assert!(error.contains("cmmd-t"), "{error}");
     }
 }

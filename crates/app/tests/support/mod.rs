@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde_json::json;
 use tempfile::TempDir;
@@ -23,6 +24,7 @@ pub(crate) struct Zaseo {
     pub(crate) repo: TestRepo,
     pub(crate) home: TempDir,
     screen: Arc<Mutex<vt100::Parser>>,
+    output: Arc<Mutex<Vec<u8>>>,
     writer: SharedWriter,
     child: Box<dyn Child + Send + Sync>,
     _master: Box<dyn MasterPty + Send>,
@@ -62,10 +64,11 @@ impl Zaseo {
             .spawn_command(command(&daemon, repo.path(), home.path()))
             .unwrap();
         let screen = Arc::new(Mutex::new(vt100::Parser::new(ROWS, COLUMNS, 0)));
+        let output = Arc::<Mutex<Vec<u8>>>::default();
         let writer: SharedWriter = Arc::new(Mutex::new(pair.master.take_writer().unwrap()));
         let mut reader = pair.master.try_clone_reader().unwrap();
         std::thread::spawn({
-            let (screen, writer) = (screen.clone(), writer.clone());
+            let (screen, writer, seen) = (screen.clone(), writer.clone(), output.clone());
             move || {
                 let mut buffer = vec![0; 64 * 1024];
                 while let Ok(count @ 1..) = reader.read(&mut buffer) {
@@ -75,6 +78,7 @@ impl Zaseo {
                         writer.lock().unwrap().write_all(b"\x1b[?62c").unwrap();
                     }
                     screen.lock().unwrap().process(output);
+                    seen.lock().unwrap().extend_from_slice(output);
                 }
             }
         });
@@ -83,6 +87,7 @@ impl Zaseo {
             repo,
             home,
             screen,
+            output,
             writer,
             child,
             _master: pair.master,
@@ -115,6 +120,24 @@ impl Zaseo {
         let mut writer = self.writer.lock().unwrap();
         writer.write_all(text.as_bytes()).unwrap();
         writer.flush().unwrap();
+    }
+
+    /// The key mappings the program last asked iTerm2 for.
+    pub(crate) fn iterm_mappings(&self) -> serde_json::Value {
+        const START: &str = "\x1b]1337;SetProfileProperty=Keyboard Map=";
+        let output = self.output.lock().unwrap();
+        let output = String::from_utf8_lossy(&output);
+        let (_, mappings) = output.rsplit_once(START).unwrap();
+        let mappings = mappings.split('\x07').next().unwrap();
+        let mappings = base64::engine::general_purpose::STANDARD.decode(mappings);
+        serde_json::from_slice(&mappings.unwrap()).unwrap()
+    }
+
+    /// Presses a key by iTerm2's name for it, as iTerm2 would pass it on.
+    pub(crate) fn press_in_iterm(&self, name: &str) {
+        let mappings = self.iterm_mappings();
+        let sequence = mappings[name]["Text"].as_str().unwrap();
+        self.type_text(&format!("\x1b{sequence}"));
     }
 
     /// Waits for a text to show up.
@@ -168,6 +191,8 @@ fn command(daemon: &FakeDaemon, directory: &Path, home: &Path) -> CommandBuilder
     command.env("TERM", "xterm-256color");
     command.env("PASEO_HOME", daemon.config().home);
     command.env("SHELL", "/bin/sh");
+    command.env("LC_TERMINAL", "iTerm2");
+    command.env_remove("TMUX");
     for (variable, name) in [
         ("XDG_CONFIG_HOME", "config"),
         ("XDG_DATA_HOME", "data"),

@@ -63,7 +63,17 @@ impl Key {
     pub fn from_event(event: KeyEvent) -> Option<Self> {
         let modifiers = event.modifiers;
         let mut shift = modifiers.contains(KeyModifiers::SHIFT);
+        let is_command =
+            modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
         let code = match event.code {
+            KeyCode::Char(' ') if is_command => Code::Char(' '),
+            // Terminals name the key that was pressed, not what it types.
+            KeyCode::Char(character) if is_command => {
+                let latin = hangul_to_latin(character).unwrap_or(character);
+                let character = if shift { shifted(latin) } else { latin };
+                shift = false;
+                Code::Char(character)
+            }
             KeyCode::Char(character) => {
                 let is_shifted_letter = shift && character.is_lowercase();
                 shift = false;
@@ -127,6 +137,11 @@ impl Key {
         key.code = match named {
             Some((_, code)) => *code,
             None => {
+                let number = rest.strip_prefix('f').and_then(|rest| rest.parse().ok());
+                if let Some(number) = number {
+                    key.code = Code::Function(number);
+                    return Some(key);
+                }
                 let mut characters = rest.chars();
                 let character = characters.next()?;
                 if characters.next().is_some() {
@@ -199,6 +214,21 @@ impl Key {
 
     /// The bytes a terminal sends for this key.
     pub fn to_terminal(self) -> Vec<u8> {
+        if self.command {
+            // What readline and its likes call the same thing.
+            return match self.code {
+                Code::Left => vec![0x01],
+                Code::Right => vec![0x05],
+                Code::Backspace => vec![0x15],
+                Code::Delete => vec![0x0b],
+                _ => Vec::new(),
+            };
+        }
+        match self.code {
+            Code::Left if self.alt => return b"\x1bb".to_vec(),
+            Code::Right if self.alt => return b"\x1bf".to_vec(),
+            _ => {}
+        }
         let mut bytes = Vec::new();
         if self.alt {
             bytes.push(0x1b);
@@ -257,13 +287,49 @@ fn function_key(number: u8) -> &'static str {
     }
 }
 
+const HANGUL: &str = "ㅁㅠㅊㅇㄷㄹㅎㅗㅑㅓㅏㅣㅡㅜㅐㅔㅂㄱㄴㅅㅕㅍㅈㅌㅛㅋㅃㅉㄸㄲㅆㅒㅖ₩";
+const HANGUL_LATIN: &str = "abcdefghijklmnopqrstuvwxyzQWERTOP`";
+
 fn hangul_to_latin(character: char) -> Option<char> {
-    const JAMO: &str = "ㅁㅠㅊㅇㄷㄹㅎㅗㅑㅓㅏㅣㅡㅜㅐㅔㅂㄱㄴㅅㅕㅍㅈㅌㅛㅋㅃㅉㄸㄲㅆㅒㅖ";
-    const LATIN: &str = "abcdefghijklmnopqrstuvwxyzQWERTOP";
-    JAMO.chars()
-        .zip(LATIN.chars())
-        .find(|(jamo, _)| *jamo == character)
+    HANGUL
+        .chars()
+        .zip(HANGUL_LATIN.chars())
+        .find(|(hangul, _)| *hangul == character)
         .map(|(_, latin)| latin)
+}
+
+/// What the Korean input source types with the key of a Latin character.
+pub(super) fn latin_to_hangul(character: char) -> Option<char> {
+    HANGUL
+        .chars()
+        .zip(HANGUL_LATIN.chars())
+        .find(|(_, latin)| *latin == character)
+        .map(|(hangul, _)| hangul)
+}
+
+const UNSHIFTED: &str = "`1234567890-=[]\\;',./";
+const SHIFTED: &str = "~!@#$%^&*()_+{}|:\"<>?";
+
+/// What a key types with Shift, on the US layout.
+fn shifted(character: char) -> char {
+    let symbol = UNSHIFTED
+        .chars()
+        .zip(SHIFTED.chars())
+        .find(|(plain, _)| *plain == character)
+        .map(|(_, shifted)| shifted);
+    symbol.unwrap_or_else(|| character.to_ascii_uppercase())
+}
+
+/// The key that types this with Shift, if it takes Shift.
+pub(super) fn without_shift(character: char) -> Option<char> {
+    if character.is_ascii_uppercase() {
+        return Some(character.to_ascii_lowercase());
+    }
+    SHIFTED
+        .chars()
+        .zip(UNSHIFTED.chars())
+        .find(|(shifted, _)| *shifted == character)
+        .map(|(_, plain)| plain)
 }
 
 impl fmt::Display for Key {
@@ -308,6 +374,10 @@ mod tests {
             "cmd-F",
             "space",
             "-",
+            "f",
+            "f12",
+            "shift-cmd-space",
+            "ctrl--",
         ] {
             assert_eq!(key(name).to_string(), name);
         }
@@ -320,6 +390,21 @@ mod tests {
         assert_eq!(Key::from_event(event), Some(key("O")));
         let event = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);
         assert_eq!(Key::from_event(event), Some(key("shift-tab")));
+    }
+
+    #[test]
+    fn a_command_is_named_by_what_its_key_types() {
+        let command = |character, modifiers| {
+            Key::from_event(KeyEvent::new(KeyCode::Char(character), modifiers)).unwrap()
+        };
+        let (shift, cmd) = (KeyModifiers::SHIFT, KeyModifiers::SUPER);
+        assert_eq!(command('p', cmd), key("cmd-p"));
+        assert_eq!(command('p', cmd | shift), key("cmd-P"));
+        assert_eq!(command('ㅔ', cmd), key("cmd-p"));
+        assert_eq!(command('ㄹ', cmd | shift), key("cmd-F"));
+        assert_eq!(command('[', cmd | shift), key("cmd-{"));
+        assert_eq!(command('-', KeyModifiers::CONTROL | shift), key("ctrl-_"));
+        assert_eq!(command(' ', cmd | shift), key("cmd-shift-space"));
     }
 
     #[test]
@@ -350,6 +435,9 @@ mod tests {
         assert_eq!(key("ctrl-[").to_terminal(), [0x1b]);
         assert_eq!(key("alt-b").to_terminal(), b"\x1bb");
         assert_eq!(key("up").to_terminal(), b"\x1b[A");
+        assert_eq!(key("alt-left").to_terminal(), b"\x1bb");
+        assert_eq!(key("cmd-backspace").to_terminal(), [0x15]);
+        assert_eq!(key("cmd-p").to_terminal(), b"");
         assert_eq!(key("한").to_terminal(), "한".as_bytes());
     }
 }
