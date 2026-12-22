@@ -1322,6 +1322,41 @@ fn no_message_goes_out_after_the_last_workspace_went() {
 }
 
 #[test]
+fn escape_stops_a_working_agent_and_else_leaves_the_input() {
+    let stop = [Request::Interrupt {
+        agent_id: "chat".into(),
+    }];
+    let mut driver = Driver::connected();
+    assert_eq!(requests(&driver.press("esc")), []);
+    assert_eq!(driver.app.panes.focus(), Focus::History);
+
+    driver.agent(json!({"status": "running"}));
+    assert_eq!(requests(&driver.press("esc")), stop);
+    driver.press("i");
+    driver.type_text("draft");
+    assert_eq!(requests(&driver.press("esc")), stop);
+    assert_eq!(driver.app.panes.focus(), Focus::Composer, "to write on");
+
+    driver.press("cmd-p");
+    assert_eq!(
+        requests(&driver.press("esc")),
+        [],
+        "it only closes the list"
+    );
+    assert!(driver.app.overlay.is_none());
+}
+
+#[test]
+fn escape_keeps_a_request_that_waits_for_an_answer() {
+    let mut driver = Driver::connected();
+    let request = json!({"id": "p", "name": "Bash", "kind": "tool"});
+    driver.agent(json!({"status": "running", "pendingPermissions": [request]}));
+    assert!(driver.app.is_answering());
+    assert_eq!(requests(&driver.press("esc esc")), []);
+    assert_eq!(driver.app.panes.focus(), Focus::History);
+}
+
+#[test]
 fn a_new_chat_opens_from_any_pane() {
     let mut driver = Driver::connected();
     driver.press("ctrl-a l ctrl-a n");

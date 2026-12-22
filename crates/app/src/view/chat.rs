@@ -20,7 +20,7 @@ use super::{draw_button, draw_pane, picture, theme, timeline};
 use crate::state::action::Action;
 use crate::state::app::{App, Hit, HitTarget};
 use crate::state::chats::{ChatId, ShownInput};
-use crate::state::panes::Focus;
+use crate::state::panes::{Focus, Pane};
 use crate::state::permission::PermissionForm;
 use crate::state::pictures::Grid;
 use crate::state::scroll::Line as ChatLine;
@@ -105,7 +105,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut His
     draw_history(app, frame, history_area, &chat, cache);
     if is_working {
         let style = Style::new().fg(theme::INFO);
-        let text = shimmer(" ◌ Working…", app.shimmer_step, style);
+        let mut text = shimmer(" ◌ Working…", app.shimmer_step, style);
+        if app.panes.focus().pane() == Pane::Chat && app.chats.can_stop(&chat) {
+            text.push(span("  esc to stop", theme::DISABLED));
+        }
         let last_row = Rect {
             y: working_area.bottom().saturating_sub(1),
             height: working_area.height.min(1),

@@ -35,6 +35,7 @@ impl App {
             }
             Action::CopyReply => self.copy_reply(),
             Action::Interrupt => self.interrupt(),
+            Action::StopOrLeave => self.stop_or_leave(),
             Action::SendMessage => self.send_message(),
             Action::AnswerRequest => self.chats.is_request_picked = self.chats.form.is_some(),
             _ => return self.run_permission_action(action),
@@ -214,6 +215,16 @@ impl App {
         if let ChatId::Agent(agent_id) = chat {
             self.ask_daemon(Request::Interrupt { agent_id });
             self.say("Stopping the agent");
+        }
+    }
+
+    /// An agent that waits for an answer goes on waiting, as its request would
+    /// be lost.
+    fn stop_or_leave(&mut self) {
+        if self.chats.can_stop(&self.shown_chat()) {
+            self.interrupt();
+        } else {
+            self.panes.focus_on(Focus::History);
         }
     }
 

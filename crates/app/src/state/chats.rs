@@ -333,6 +333,11 @@ impl Chats {
         self.is_running(chat) && !is_waiting
     }
 
+    /// A chat that is still being created has no agent to stop yet.
+    pub fn can_stop(&self, chat: &ChatId) -> bool {
+        matches!(chat, ChatId::Agent(_)) && self.is_working(chat)
+    }
+
     /// Whether all that goes on in a workspace are tasks its agents left
     /// running after their turns.
     pub fn is_only_background_work(&self, workspace_id: &str) -> bool {

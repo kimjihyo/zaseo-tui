@@ -62,6 +62,8 @@ pub enum Action {
     CopyReply,
     CopySelection,
     Interrupt,
+    /// Stops the agent if it works, and else goes back to the history.
+    StopOrLeave,
     SendMessage,
     AnswerRequest,
     ConfirmChoice,
@@ -122,6 +124,7 @@ impl Action {
                 | Self::CollapseRow
                 | Self::InsertNewline
                 | Self::LeaveField
+                | Self::StopOrLeave
                 | Self::NextField
                 | Self::PreviousField
         )

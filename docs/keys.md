@@ -138,6 +138,7 @@
 - `y`: Copy the last reply
 - `cmd-c`: Copy the selection
 - `ctrl-c`: Stop the agent
+- `esc`: Stop the agent while it works
 
 ## Chat input
 
@@ -145,7 +146,7 @@
 - `alt-enter`, `shift-enter`, `ctrl-j`: New line
 - `shift-tab`: Next permission mode
 - `tab`: Answer the permission request
-- `esc`: Back to the history
+- `esc`: Stop the agent while it works, or back to the history
 - `cmd-c`: Copy the selection
 - `ctrl-c`: Stop the agent
 
