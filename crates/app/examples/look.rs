@@ -85,8 +85,12 @@ fn main() -> Result<()> {
         drop(writer);
         std::thread::sleep(pause);
     }
-    let screen = screen.lock().unwrap_or_else(PoisonError::into_inner);
-    println!("{}", screen.screen().contents());
+    let contents = screen
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .screen()
+        .contents();
+    println!("{contents}");
     child.kill().ok();
     child.wait()?;
     Ok(())

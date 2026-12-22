@@ -354,6 +354,32 @@ fn a_new_chat_starts_with_its_first_message() {
 }
 
 #[test]
+fn a_chat_in_a_directory_without_a_workspace_gets_one() {
+    let mut driver = Driver::new();
+    driver.send(Event::Paseo(PaseoEvent::Connected));
+    driver.type_text("hi");
+    let created = requests(&driver.press("enter"));
+    assert!(matches!(
+        created.as_slice(),
+        [Request::CreateAgent(agent)] if agent.workspace_id.is_empty() && agent.cwd == "/alpha"
+    ));
+    driver.send(Event::Paseo(PaseoEvent::WorkspaceChanged(
+        serde_json::from_value(json!({
+            "id": "made", "projectId": "p", "workspaceDirectory": "/alpha", "name": "alpha",
+        }))
+        .unwrap(),
+    )));
+    driver.agent(json!({"id": "new", "workspaceId": "made"}));
+    driver.send(Event::Paseo(PaseoEvent::AgentCreated {
+        agent_id: "new".into(),
+    }));
+    assert_eq!(driver.app.shown_chat(), ChatId::Agent("new".into()));
+    assert!(requests(&driver.effects).iter().any(
+        |request| matches!(request, Request::SendMessage { agent_id, text, .. } if agent_id == "new" && text == "hi")
+    ));
+}
+
+#[test]
 fn a_permission_request_is_answered_from_the_input() {
     let mut driver = Driver::connected();
     let request = json!([{"id": "p", "name": "Bash", "input": {"command": "ls"}}]);

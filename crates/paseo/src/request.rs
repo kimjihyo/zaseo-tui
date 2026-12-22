@@ -19,6 +19,7 @@ pub enum PermissionResponse {
 pub struct NewAgent {
     pub provider: String,
     pub cwd: String,
+    /// Empty to let the daemon find or make the directory's workspace.
     pub workspace_id: String,
     pub model: Option<String>,
     pub mode_id: Option<String>,
@@ -240,10 +241,13 @@ fn create_agent(agent: &NewAgent) -> Value {
             config.insert(key.into(), value.as_str().into());
         }
     }
-    json!({
-        "type": "create_agent_request", "config": config,
-        "workspaceId": agent.workspace_id, "labels": {},
-    })
+    let mut request = json!({"type": "create_agent_request", "config": config, "labels": {}});
+    if !agent.workspace_id.is_empty()
+        && let Some(request) = request.as_object_mut()
+    {
+        request.insert("workspaceId".into(), agent.workspace_id.as_str().into());
+    }
+    request
 }
 
 #[cfg(test)]
