@@ -16,8 +16,9 @@ use zaseo_shell::Event as ShellEvent;
 
 use super::*;
 use crate::state::app::tests::{Driver, file_diff, pull_request};
-use crate::state::event::{Event, Mouse, MouseKind};
+use crate::state::event::{Event, LoadedPicture, Mouse, MouseKind};
 use crate::state::job::{Effect, Job, Outcome};
+use crate::state::pictures::{Grid, PixelSize, Placement};
 
 struct Screen {
     driver: Driver,
@@ -225,6 +226,59 @@ fn work_folds_until_it_is_opened() {
     screen.click("Edited 1 file and ran 2");
     screen.click("Ran 2 commands");
     insta::assert_snapshot!("work_opened", screen.draw());
+}
+
+#[test]
+fn a_picture_takes_the_place_of_its_name_once_it_is_loaded() {
+    let mut screen = Screen::new(60, 24);
+    screen.driver.press("ctrl-a z");
+    let cell = PixelSize {
+        width: 10,
+        height: 20,
+    };
+    screen.driver.send(Event::CellSize(Some(cell)));
+    let text = "Before\n\n- ![The page](shots/page.png)\n- ![Gone](/none.png)\n\nAfter";
+    screen.timeline(&[says("a", text)]);
+    screen.find("• ▣ The page");
+    let path = screen.driver.app.root_path.join("shots/page.png");
+    let gone = std::path::PathBuf::from("/none.png");
+    let effects = screen.driver.app.after_draw();
+    let wanted = [path.clone(), gone.clone()].map(Effect::LoadPicture);
+    assert_eq!(effects, wanted);
+
+    let picture = LoadedPicture {
+        size: PixelSize {
+            width: 40,
+            height: 60,
+        },
+        png: vec![1],
+    };
+    screen.driver.effects.clear();
+    screen.driver.send(Event::PictureLoaded {
+        path: path.clone(),
+        picture: Some(picture.clone()),
+    });
+    let kept = [Effect::KeepPicture { id: 1, picture }];
+    assert_eq!(screen.driver.effects, kept);
+    screen.driver.send(Event::PictureLoaded {
+        path: gone,
+        picture: None,
+    });
+    let start = screen.find("\u{10eeee}");
+    assert_eq!(screen.find("Before").x + 2, start.x);
+    assert_eq!(screen.find("▣ Gone (not available)").y, start.y + 3);
+    let cells = screen.draw().matches('\u{10eeee}').count();
+    assert_eq!(cells, 4 * 3);
+    let grid = Grid {
+        columns: 4,
+        rows: 3,
+    };
+    let placed = screen.driver.app.pictures.take_placements();
+    assert_eq!(placed, [Placement { id: 1, grid }]);
+
+    screen.driver.effects.clear();
+    screen.click("\u{10eeee}");
+    assert_eq!(screen.driver.effects, [Effect::OpenPicture(path)]);
 }
 
 #[test]

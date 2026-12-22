@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use ratatui::Frame;
@@ -10,13 +11,15 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use unicode_width::UnicodeWidthStr as _;
 use zaseo_paseo::{AgentStatus, Item, PermissionDetail};
 
+use super::markdown::{self, PictureLine, Rendered};
 use super::shimmer::shimmer;
 use super::text::{cut, input_rows, printable, span, spread, truncate, wrap};
-use super::{draw_pane, markdown, theme, timeline};
+use super::{draw_pane, picture, theme, timeline};
 use crate::state::app::{App, Hit, HitTarget};
 use crate::state::chats::ChatId;
 use crate::state::panes::Focus;
 use crate::state::permission::PermissionForm;
+use crate::state::pictures::Grid;
 use crate::state::scroll::Line as ChatLine;
 use crate::state::transcript::{Entry, Place, Row, arrange};
 
@@ -30,12 +33,10 @@ const WORKING_ROWS: u16 = 2;
 /// What runs along the lines of an open fold.
 const RAIL: &str = "│ ";
 
-type Rendered = Rc<Vec<Line<'static>>>;
-
 /// Rendered entries, so that only what changed is laid out again.
 #[derive(Default)]
 pub(super) struct HistoryCache {
-    entries: HashMap<u64, Rendered>,
+    entries: HashMap<u64, Rc<Rendered>>,
 }
 
 impl HistoryCache {
@@ -45,8 +46,8 @@ impl HistoryCache {
         item: &Item,
         width: usize,
         is_open: bool,
-        used: &mut HashMap<u64, Rendered>,
-    ) -> Rendered {
+        used: &mut HashMap<u64, Rc<Rendered>>,
+    ) -> Rc<Rendered> {
         let mut hasher = DefaultHasher::new();
         (item, width, is_open).hash(&mut hasher);
         let key = hasher.finish();
@@ -204,6 +205,19 @@ fn draw_history(
                     target: HitTarget::Fold(id.clone()),
                 });
             }
+            for picture in &block.pictures {
+                let from = (start + picture.start).max(top);
+                let to = (start + picture.end()).min(top + height);
+                if from < to {
+                    app.pictures.see(&picture.path, picture.grid);
+                    let row = u16::try_from(from - top).unwrap_or_default();
+                    let rows = u16::try_from(to - from).unwrap_or_default();
+                    app.hits.push(Hit {
+                        area: Rect::new(area.x, area.y + row, area.width, rows),
+                        target: HitTarget::Picture(picture.path.clone()),
+                    });
+                }
+            }
             for number in line_number.max(top)..end.min(top + height) {
                 shown.push(block.line(number - line_number));
             }
@@ -242,7 +256,9 @@ fn draw_history(
 
 struct Laid {
     place: Place,
-    lines: Rc<Vec<Line<'static>>>,
+    text: Rc<Rendered>,
+    /// What takes the place of the text's lines that stand for pictures.
+    pictures: Vec<LaidPicture>,
     /// Blank lines above.
     gap: usize,
     /// How many open folds it is inside of.
@@ -252,9 +268,53 @@ struct Laid {
     fold: Option<String>,
 }
 
+struct LaidPicture {
+    path: PathBuf,
+    /// Its first line, counted from the start of the text.
+    start: usize,
+    /// The cells it takes, once it is loaded.
+    grid: Option<Grid>,
+    lines: Vec<Line<'static>>,
+}
+
+impl LaidPicture {
+    fn end(&self) -> usize {
+        self.start + self.lines.len()
+    }
+}
+
 impl Laid {
+    fn new(entry: &Entry, text: Rc<Rendered>, above: Option<&Entry>) -> Self {
+        let is_joined = above.is_none_or(|above| timeline::is_joined(above, entry));
+        Self {
+            place: entry.place,
+            text,
+            pictures: Vec::new(),
+            gap: usize::from(!is_joined),
+            depth: entry.depth,
+            gap_depth: above.map_or(0, |above| above.depth.min(entry.depth)),
+            fold: None,
+        }
+    }
+
     fn height(&self) -> usize {
-        self.gap + self.lines.len()
+        let pictures: usize = self.pictures.iter().map(|it| it.lines.len()).sum();
+        self.gap + self.text.lines.len() - self.pictures.len() + pictures
+    }
+
+    /// A line of the text, counted from its start.
+    fn content(&self, number: usize) -> Option<&Line<'static>> {
+        let mut shift = 0;
+        for picture in &self.pictures {
+            if number < picture.start {
+                break;
+            }
+            if number < picture.end() {
+                return picture.lines.get(number - picture.start);
+            }
+            shift += picture.lines.len() - 1;
+        }
+        self.text.lines.get(number - shift)
     }
 
     /// A line, counted from the blank ones above, next to a rail for each
@@ -262,7 +322,7 @@ impl Laid {
     fn line(&self, number: usize) -> Line<'static> {
         let content = number
             .checked_sub(self.gap)
-            .and_then(|index| self.lines.get(index));
+            .and_then(|index| self.content(index));
         let depth = content.map_or(self.gap_depth, |_| self.depth);
         if depth == 0 {
             return content.cloned().unwrap_or_default();
@@ -322,31 +382,70 @@ fn lay_out(app: &App, chat: &ChatId, width: usize, cache: &mut HistoryCache) -> 
     let mut previous: Option<&Entry> = None;
     for entry in &entries {
         let width = width.saturating_sub(entry.depth * RAIL.width()).max(1);
-        let (lines, fold) = match &entry.row {
+        let mut block = match &entry.row {
             Row::Turn(fold) | Row::Steps(fold) => {
                 let line = timeline::render_fold(fold, width);
-                (Rc::new(vec![line]), Some(fold.id.clone()))
+                let text = Rc::new(vec![line].into());
+                Laid {
+                    fold: Some(fold.id.clone()),
+                    ..Laid::new(entry, text, previous)
+                }
             }
             Row::Item(item) => {
                 let id = entry.step_id();
                 let is_open = id.as_ref().is_some_and(|id| app.chats.is_step_open(id));
-                (cache.render(item, width, is_open, &mut used), id)
+                let text = cache.render(item, width, is_open, &mut used);
+                Laid {
+                    fold: id,
+                    ..Laid::new(entry, text, previous)
+                }
             }
         };
-        let is_joined = previous.is_none_or(|above| timeline::is_joined(above, entry));
-        blocks.push(Laid {
-            place: entry.place,
-            lines,
-            gap: usize::from(!is_joined),
-            depth: entry.depth,
-            gap_depth: previous.map_or(0, |above| above.depth.min(entry.depth)),
-            fold,
-        });
+        block.pictures = lay_out_pictures(app, &block.text, width);
+        blocks.push(block);
         previous = Some(entry);
     }
     cache.entries = used;
     blocks.extend(ending(app, width));
     blocks
+}
+
+fn lay_out_pictures(app: &App, text: &Rendered, width: usize) -> Vec<LaidPicture> {
+    let mut shift = 0;
+    let lay_out = |place: &PictureLine| {
+        let path = app.root_path.join(&place.path);
+        let label = text.lines.get(place.line).cloned().unwrap_or_default();
+        // Keeps the picture as far in as a list puts its text.
+        let indent = label
+            .spans
+            .split_last_chunk::<{ markdown::PICTURE_LABEL_SPANS }>()
+            .map_or(0, |(before, _)| before.iter().map(Span::width).sum());
+        let widest = width.saturating_sub(indent).min(picture::MAX_COLUMNS);
+        let loaded = app.pictures.get(&path, widest);
+        let lines = match loaded {
+            Some((picture, grid)) => picture::render(picture, grid)
+                .map(|mut line| {
+                    line.spans.insert(0, Span::raw(" ".repeat(indent)));
+                    line
+                })
+                .collect(),
+            None if app.pictures.is_missing(&path) => {
+                let mut label = label;
+                label.push_span(span(" (not available)", theme::DISABLED));
+                vec![Line::from(cut(label.spans, width))]
+            }
+            None => vec![label],
+        };
+        let start = place.line + shift;
+        shift += lines.len() - 1;
+        LaidPicture {
+            path,
+            start,
+            grid: loaded.map(|(_, grid)| grid),
+            lines,
+        }
+    };
+    text.pictures.iter().map(lay_out).collect()
 }
 
 /// A plan waiting for approval goes after the last entry.
@@ -356,7 +455,8 @@ fn ending(app: &App, width: usize) -> Option<Laid> {
     {
         return Some(Laid {
             place: Place::END,
-            lines: Rc::new(markdown::render(plan, width)),
+            text: Rc::new(markdown::render(plan, width).lines.into()),
+            pictures: Vec::new(),
             gap: 1,
             depth: 0,
             gap_depth: 0,

@@ -6,12 +6,13 @@ use ratatui::layout::Rect;
 use zaseo_editor::Command as EditorCommand;
 
 use super::chats::{ChatId, Chats};
-use super::event::{Event, Timer};
+use super::event::{Event, LoadedPicture, Timer};
 use super::job::{EditorCall, Effect, Job};
 use super::layout::{Areas, Widths, inside};
 use super::overlay::Overlay;
 use super::panel::Panel;
 use super::panes::{Focus, Pane, Panes};
+use super::pictures::Pictures;
 use super::root::{EditorPane, GitTab, Root};
 use super::saved::Saved;
 use super::workspaces::Workspaces;
@@ -84,6 +85,7 @@ pub struct App {
     pub overlay: Option<Overlay>,
     pub notice: Option<Notice>,
     notice_generation: u64,
+    pub pictures: Pictures,
     /// How far the light over working chats is.
     pub shimmer_step: usize,
     is_shimmering: bool,
@@ -125,6 +127,7 @@ impl App {
             overlay: None,
             notice: None,
             notice_generation: 0,
+            pictures: Pictures::default(),
             shimmer_step: 0,
             is_shimmering: false,
             hits: Vec::new(),
@@ -159,6 +162,8 @@ impl App {
             Event::Paste(text) => self.paste(&text),
             Event::Mouse(mouse) => self.use_mouse(mouse),
             Event::Resize { width, height } => self.window = Rect::new(0, 0, width, height),
+            Event::CellSize(cell) => self.pictures.cell = cell,
+            Event::PictureLoaded { path, picture } => self.take_picture(path, picture),
             Event::Timer(timer) => self.ring(timer),
             Event::Paseo(event) => self.hear_daemon(event),
             Event::PaseoUnavailable(reason) => self.connection = Connection::Lost(reason),
@@ -267,7 +272,21 @@ impl App {
     /// Asks for what the last draw found missing.
     pub fn after_draw(&mut self) -> Vec<Effect> {
         self.fill_history();
+        let wanted = self.pictures.end_draw().into_iter();
+        self.effects.extend(wanted.map(Effect::LoadPicture));
         std::mem::take(&mut self.effects)
+    }
+
+    fn take_picture(&mut self, path: PathBuf, picture: Option<LoadedPicture>) {
+        let Some(picture) = picture else {
+            self.pictures.fail(path);
+            return;
+        };
+        let id = self.pictures.load(path, picture.size);
+        self.effects.push(Effect::KeepPicture { id, picture });
+        if let Some(id) = self.pictures.drop_oldest() {
+            self.effects.push(Effect::DropPicture { id });
+        }
     }
 
     /// The chat the chat pane shows.

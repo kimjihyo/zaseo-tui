@@ -8,7 +8,7 @@ use zaseo_repo::{
     SearchResults, StackCommand, Status, StatusEntry,
 };
 
-use super::event::Timer;
+use super::event::{LoadedPicture, Timer};
 
 /// Something the app wants done. The runtime does it and answers with events.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +54,17 @@ pub enum Effect {
         height: u16,
     },
     OpenUrl(String),
+    /// Shows a picture file in the program the user has for it.
+    OpenPicture(PathBuf),
+    LoadPicture(PathBuf),
+    /// Hands a picture to the terminal under this id.
+    KeepPicture {
+        id: u32,
+        picture: LoadedPicture,
+    },
+    DropPicture {
+        id: u32,
+    },
     Copy(String),
     SaveState,
     Quit,

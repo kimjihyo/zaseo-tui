@@ -1,3 +1,6 @@
+use std::path::{Path, PathBuf};
+
+use percent_encoding::percent_decode_str;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -6,8 +9,37 @@ use unicode_width::UnicodeWidthStr as _;
 use super::text::{cut, printable, span, wrap};
 use super::theme;
 
+const PICTURE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+
+/// The spans that name a picture, after the ones of the list or quote it is in.
+pub(super) const PICTURE_LABEL_SPANS: usize = 2;
+
+/// Lines, some of which are the place of a picture.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Rendered {
+    pub lines: Vec<Line<'static>>,
+    pub pictures: Vec<PictureLine>,
+}
+
+/// The line that names a picture until the picture takes its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PictureLine {
+    pub line: usize,
+    /// Relative to the directory the chat is about, unless it is absolute.
+    pub path: PathBuf,
+}
+
+impl From<Vec<Line<'static>>> for Rendered {
+    fn from(lines: Vec<Line<'static>>) -> Self {
+        Self {
+            lines,
+            pictures: Vec::new(),
+        }
+    }
+}
+
 /// Renders Markdown to lines of at most this width.
-pub(super) fn render(source: &str, width: usize) -> Vec<Line<'static>> {
+pub(super) fn render(source: &str, width: usize) -> Rendered {
     let mut renderer = Renderer::new(width.max(10));
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
@@ -30,6 +62,9 @@ struct Renderer {
     code: Option<String>,
     table: Option<Table>,
     links: Vec<String>,
+    /// The picture being read, and its description so far.
+    picture: Option<(PathBuf, String)>,
+    pictures: Vec<PictureLine>,
 }
 
 struct Prefix {
@@ -55,6 +90,8 @@ impl Renderer {
             code: None,
             table: None,
             links: Vec::new(),
+            picture: None,
+            pictures: Vec::new(),
         }
     }
 
@@ -66,12 +103,15 @@ impl Renderer {
         self.styles.push(change(self.style()));
     }
 
-    fn finish(mut self) -> Vec<Line<'static>> {
+    fn finish(mut self) -> Rendered {
         self.flush();
         while self.lines.last().is_some_and(|line| line.width() == 0) {
             self.lines.pop();
         }
-        self.lines
+        Rendered {
+            lines: self.lines,
+            pictures: self.pictures,
+        }
     }
 
     fn take(&mut self, event: Event) {
@@ -102,6 +142,16 @@ impl Renderer {
     }
 
     fn write(&mut self, text: &str, style: Style) {
+        if let Some((_, description)) = &mut self.picture {
+            description.push_str(text);
+            return;
+        }
+        // What follows a picture starts on a line of its own.
+        let text = if self.inline.is_empty() {
+            text.trim_start()
+        } else {
+            text
+        };
         self.inline.push(Span::styled(printable(text), style));
     }
 
@@ -155,6 +205,12 @@ impl Renderer {
             Tag::Strong => self.push_style(|style| style.add_modifier(Modifier::BOLD)),
             Tag::Strikethrough => {
                 self.push_style(|style| style.add_modifier(Modifier::CROSSED_OUT));
+            }
+            Tag::Image { dest_url, .. }
+                if self.table.is_none() && local_picture(&dest_url).is_some() =>
+            {
+                self.flush();
+                self.picture = local_picture(&dest_url).map(|path| (path, String::new()));
             }
             Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => {
                 self.links.push(dest_url.to_string());
@@ -210,6 +266,7 @@ impl Renderer {
                 self.flush();
                 self.prefixes.pop();
             }
+            TagEnd::Image if self.picture.is_some() => self.close_picture(),
             TagEnd::Link | TagEnd::Image => self.close_link(),
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::TableHead => {
                 self.styles.pop();
@@ -236,6 +293,25 @@ impl Renderer {
         if !is_shown && url.contains("://") {
             self.write(&format!(" ({url})"), Style::new().fg(theme::MUTED));
         }
+    }
+
+    fn close_picture(&mut self) {
+        let Some((path, description)) = self.picture.take() else {
+            return;
+        };
+        let description = printable(&description);
+        let name = if description.trim().is_empty() {
+            "Image"
+        } else {
+            description.trim()
+        };
+        let label = vec![span("▣ ", theme::DISABLED), span(name, theme::MUTED)];
+        let label = cut(label, self.available());
+        self.pictures.push(PictureLine {
+            line: self.lines.len(),
+            path,
+        });
+        self.push_line(label);
     }
 
     fn close_code(&mut self) {
@@ -335,6 +411,22 @@ impl Renderer {
     }
 }
 
+/// The file a picture is in, if it is one on this computer. Others stay
+/// links: showing a message must not fetch anything.
+fn local_picture(url: &str) -> Option<PathBuf> {
+    let path = match url.strip_prefix("file://") {
+        Some(path) => path,
+        None if url.contains(':') => return None,
+        None => url,
+    };
+    let path = percent_decode_str(path).decode_utf8().ok()?;
+    let path = Path::new(path.as_ref());
+    let extension = path.extension()?.to_str()?.to_lowercase();
+    PICTURE_EXTENSIONS
+        .contains(&extension.as_str())
+        .then(|| path.to_path_buf())
+}
+
 /// Code keeps its spaces, so it breaks anywhere.
 fn wrap_code(text: &str, width: usize) -> Vec<String> {
     use unicode_segmentation::UnicodeSegmentation as _;
@@ -359,6 +451,7 @@ mod tests {
 
     fn text(source: &str, width: usize) -> String {
         let lines: Vec<String> = render(source, width)
+            .lines
             .iter()
             .map(|line| line.to_string().trim_end().to_string())
             .collect();
@@ -388,7 +481,7 @@ mod tests {
             "rust\n fn main() {\n     x\n }"
         );
         let lines = render("```\n한글한글한글한글\n```", 10);
-        assert!(lines.iter().all(|line| line.width() <= 10));
+        assert!(lines.lines.iter().all(|line| line.width() <= 10));
     }
 
     #[test]
@@ -403,6 +496,30 @@ mod tests {
     fn links_show_where_they_go_once() {
         assert_eq!(text("[docs](https://x.y/z)", 40), "docs (https://x.y/z)");
         assert_eq!(text("<https://x.y/z>", 40), "https://x.y/z");
+    }
+
+    #[test]
+    fn a_picture_gets_a_line_of_its_own() {
+        let source = "See ![the *new* page](file:///tmp/a%20b.png) here\n\n- ![](shots/c.JPG)";
+        let rendered = render(source, 40);
+        assert_eq!(text(source, 40), "See\n▣ the new page\nhere\n\n• ▣ Image");
+        let found: Vec<(usize, &str)> = rendered
+            .pictures
+            .iter()
+            .map(|picture| (picture.line, picture.path.to_str().unwrap()))
+            .collect();
+        assert_eq!(found, [(1, "/tmp/a b.png"), (4, "shots/c.JPG")]);
+    }
+
+    #[test]
+    fn a_picture_from_elsewhere_stays_a_link() {
+        for source in [
+            "![x](https://x.y/a.png)",
+            "![x](notes.txt)",
+            "![x](data:image/png;base64,AA)",
+        ] {
+            assert_eq!(render(source, 40).pictures, [], "{source}");
+        }
     }
 
     #[test]

@@ -44,6 +44,29 @@ async fn a_message_reaches_the_daemon_and_its_reply_the_screen() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_picture_in_a_message_goes_to_the_terminal() {
+    let mut zaseo = Zaseo::start().await;
+    let path = zaseo.repo.path().join("shot.png");
+    image::RgbImage::new(16, 34).save(&path).unwrap();
+    let request = zaseo
+        .daemon
+        .next_request("fetch_agent_timeline_request")
+        .await;
+    let text = format!("Look:\n\n![Image](file://{})", path.display());
+    let entry = json!({"item": {"type": "assistant_message", "text": text}, "seqEnd": 1});
+    zaseo.daemon.respond(
+        &request,
+        "fetch_agent_timeline_response",
+        json!({"agentId": "demo-chat", "direction": "tail", "epoch": "e", "entries": [entry]}),
+    );
+    zaseo.receive("\x1b_Ga=t,f=100,t=d,q=2,i=1,").await;
+    zaseo.receive("\x1b_Ga=p,U=1,q=2,i=1,c=2,r=2").await;
+    zaseo
+        .see("\u{10eeee}\u{305}\u{305}\u{10eeee}\u{305}\u{30d}")
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_change_is_shown_edited_and_committed() {
     let zaseo = Zaseo::start().await;
     zaseo.type_text(&format!("{PREFIX}g"));

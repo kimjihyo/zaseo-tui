@@ -11,16 +11,25 @@ use crossterm::execute;
 use crossterm::style::Print;
 use crossterm::terminal::{
     BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
-    SetTitle, disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement,
+    SetTitle, disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement, window_size,
 };
 use ratatui::backend::CrosstermBackend;
 use zaseo_editor::CursorShape;
 
+use super::pictures;
 use crate::input::iterm;
 use crate::input::key::Key;
 use crate::state::app::App;
 use crate::state::panes::Focus;
+use crate::state::pictures::PixelSize;
 use crate::view::View;
+
+const ITERM_WITH_PICTURES: (u32, u32) = (3, 6);
+/// For terminals that don't tell.
+const USUAL_CELL: PixelSize = PixelSize {
+    width: 8,
+    height: 17,
+};
 
 /// The user's terminal, taken over until this is closed or dropped.
 pub(super) struct Terminal {
@@ -67,7 +76,13 @@ impl Terminal {
 
     pub(super) fn draw(&mut self, app: &mut App, view: &mut View) -> Result<()> {
         execute!(stdout(), BeginSynchronizedUpdate)?;
-        let drawn = self.screen.draw(|frame| view.draw(app, frame)).map(drop);
+        let drawn = self.screen.draw(|frame| {
+            view.draw(app, frame);
+            for placement in app.pictures.take_placements() {
+                pictures::place(placement);
+            }
+        });
+        let drawn = drawn.map(drop);
         execute!(stdout(), EndSynchronizedUpdate)?;
         drawn?;
         self.shape_cursor(app)?;
@@ -123,6 +138,41 @@ fn is_iterm() -> bool {
     !is_multiplexed && (is("LC_TERMINAL", "iTerm2") || is("TERM_PROGRAM", "iTerm.app"))
 }
 
+/// The size of a cell in pixels, if the terminal shows pictures as text (see
+/// `view/picture.rs`).
+pub(super) fn cell_size() -> Option<PixelSize> {
+    if !shows_pictures() {
+        return None;
+    }
+    let size = window_size().ok()?;
+    let side = |pixels: u16, cells: u16| u32::from(pixels.checked_div(cells).unwrap_or_default());
+    let (width, height) = (side(size.width, size.columns), side(size.height, size.rows));
+    Some(if width > 0 && height > 0 {
+        PixelSize { width, height }
+    } else {
+        USUAL_CELL
+    })
+}
+
+fn shows_pictures() -> bool {
+    let variable = |name| std::env::var(name).ok();
+    if std::env::var_os("TMUX").is_some() {
+        return false;
+    }
+    if is_iterm() {
+        let version = variable("LC_TERMINAL_VERSION").or_else(|| variable("TERM_PROGRAM_VERSION"));
+        return version.is_some_and(|version| is_at_least(&version, ITERM_WITH_PICTURES));
+    }
+    variable("TERM").as_deref() == Some("xterm-kitty")
+        || variable("TERM_PROGRAM").as_deref() == Some("ghostty")
+}
+
+fn is_at_least(version: &str, (major, minor): (u32, u32)) -> bool {
+    let mut parts = version.split('.').map(|part| part.parse().unwrap_or(0));
+    let mut next = || parts.next().unwrap_or(0);
+    (next(), next()) >= (major, minor)
+}
+
 /// Replaces the key mappings of this session alone. iTerm2 asks the user the
 /// first time.
 fn map_iterm_keys(mappings: &serde_json::Value) -> std::io::Result<()> {
@@ -147,4 +197,18 @@ fn give_back() {
     )
     .ok();
     disable_raw_mode().ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert!(is_at_least("3.7.9", ITERM_WITH_PICTURES));
+        assert!(is_at_least("3.10", ITERM_WITH_PICTURES));
+        assert!(is_at_least("4", ITERM_WITH_PICTURES));
+        assert!(!is_at_least("3.5.14", ITERM_WITH_PICTURES));
+        assert!(!is_at_least("", ITERM_WITH_PICTURES));
+    }
 }

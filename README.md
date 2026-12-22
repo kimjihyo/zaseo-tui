@@ -93,5 +93,6 @@ left_to_terminal = []   # 예: ["cmd-t", "cmd-w"]
 ```sh
 script/check                    # 포맷·린트·테스트 (CI, 커밋 훅과 같음)
 script/commit "feat: …"         # 포맷하고 커밋
-cargo run --example look -- .   # 터미널 없이 화면 확인
+cargo run --example look -- .   # 터미널 없이 화면 확인 (데몬에 붙지 않음, LIVE=1이면 붙음)
+cargo run --example demo -- 그림.png   # 대역 데몬에 샘플 채팅을 띄워 이 터미널에서 확인
 ```

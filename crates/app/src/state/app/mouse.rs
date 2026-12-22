@@ -1,8 +1,11 @@
+use std::path::PathBuf;
+
 use ratatui::layout::{Position, Rect};
 
 use super::super::action::Action;
 use super::super::chats::ChatId;
 use super::super::event::{Mouse, MouseKind};
+use super::super::job::Effect;
 use super::super::layout::inside;
 use super::super::panel::Panel;
 use super::super::panes::{Focus, Pane};
@@ -25,6 +28,7 @@ pub enum HitTarget {
     WorkspaceRow(usize),
     ChatTab(ChatId),
     Fold(String),
+    Picture(PathBuf),
     Choice(usize),
     PanelTab(Panel),
     GitTab(GitTab),
@@ -101,6 +105,7 @@ impl App {
                 self.chats.flip(id);
                 self.hold_history();
             }
+            HitTarget::Picture(path) => self.effects.push(Effect::OpenPicture(path)),
             HitTarget::Choice(index) => {
                 self.panes.focus_on(Focus::Composer);
                 self.chats.is_request_picked = true;
@@ -142,7 +147,7 @@ impl App {
                 let length = self.workspaces.rows().len();
                 self.workspaces.cursor.apply(motion, count, length);
             }
-            HitTarget::Focus(Focus::History) | HitTarget::Fold(_) => {
+            HitTarget::Focus(Focus::History) | HitTarget::Fold(_) | HitTarget::Picture(_) => {
                 self.scroll_history(motion, count);
             }
             HitTarget::Focus(Focus::Panel) | HitTarget::PanelRow(_) => {

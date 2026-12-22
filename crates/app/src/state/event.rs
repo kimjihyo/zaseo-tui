@@ -5,6 +5,7 @@ use zaseo_paseo::Event as PaseoEvent;
 use zaseo_shell::Event as ShellEvent;
 
 use super::job::Outcome;
+use super::pictures::PixelSize;
 use crate::input::key::Key;
 
 /// Everything that can change the app.
@@ -16,6 +17,13 @@ pub enum Event {
     Resize {
         width: u16,
         height: u16,
+    },
+    /// The size of a cell, or `None` if the terminal can't show pictures.
+    CellSize(Option<PixelSize>),
+    PictureLoaded {
+        path: PathBuf,
+        /// `None` if it isn't there or isn't a picture.
+        picture: Option<LoadedPicture>,
     },
     Timer(Timer),
     Paseo(PaseoEvent),
@@ -41,6 +49,19 @@ pub enum Event {
         root: PathBuf,
         event: ShellEvent,
     },
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct LoadedPicture {
+    pub size: PixelSize,
+    /// The picture, maybe smaller, as a PNG file.
+    pub png: Vec<u8>,
+}
+
+impl std::fmt::Debug for LoadedPicture {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{:?}, {} bytes", self.size, self.png.len())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

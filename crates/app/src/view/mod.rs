@@ -7,6 +7,7 @@ mod git;
 mod list;
 mod markdown;
 mod overlay;
+mod picture;
 mod project;
 mod pull_request;
 mod search;

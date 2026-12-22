@@ -1,4 +1,6 @@
+use std::ffi::OsString;
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use crossterm::clipboard::CopyToClipboard;
@@ -14,9 +16,21 @@ pub(super) fn open_url(url: &str) {
     if !is_web_page(url) {
         return;
     }
+    open(OsString::from(url));
+}
+
+pub(super) fn open_picture(path: PathBuf) {
+    std::thread::spawn(move || {
+        if path.is_absolute() && super::pictures::is_picture(&path) {
+            open(path.into_os_string());
+        }
+    });
+}
+
+fn open(target: OsString) {
     let mut command = Command::new(OPENER);
     command
-        .arg(url)
+        .arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

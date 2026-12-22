@@ -7,6 +7,7 @@ mod desktop;
 mod input;
 mod jobs;
 mod paths;
+mod pictures;
 mod processes;
 mod terminal;
 mod watcher;
@@ -118,6 +119,9 @@ impl World {
         let (width, height) = terminal.size()?;
         let mut view = View::default();
         let mut next = Some(Event::Resize { width, height });
+        self.events
+            .send(Event::CellSize(terminal::cell_size()))
+            .ok();
         let mut next_frame = Instant::now();
         let mut is_stale = false;
         loop {
@@ -148,7 +152,13 @@ impl World {
                     return Ok(());
                 }
                 event = input.next() => match event {
-                    Some(event) => next = input::translate(event?),
+                    Some(event) => {
+                        next = input::translate(event?);
+                        // Zooming resizes too.
+                        if matches!(next, Some(Event::Resize { .. })) {
+                            self.events.send(Event::CellSize(terminal::cell_size())).ok();
+                        }
+                    }
                     None => return Ok(()),
                 },
                 event = events.recv() => next = event,
@@ -189,6 +199,16 @@ impl World {
                 height,
             } => self.processes.resize_shell(&root, width, height),
             Effect::OpenUrl(url) => desktop::open_url(&url),
+            Effect::OpenPicture(path) => desktop::open_picture(path),
+            Effect::LoadPicture(path) => {
+                let events = self.events.clone();
+                tokio::task::spawn_blocking(move || {
+                    let picture = pictures::load(&path).ok();
+                    events.send(Event::PictureLoaded { path, picture }).ok();
+                });
+            }
+            Effect::KeepPicture { id, picture } => pictures::keep(id, &picture),
+            Effect::DropPicture { id } => pictures::forget(id),
             Effect::Copy(text) => desktop::copy(text),
             Effect::SaveState => self.paths.write_state(&app.saved()),
             Effect::Quit => {}

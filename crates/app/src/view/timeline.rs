@@ -2,7 +2,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use zaseo_paseo::{Item, Todo, ToolCall, ToolDetail, ToolStatus};
 
-use super::markdown;
+use super::markdown::{self, Rendered};
 use super::text::{cut, printable, span, truncate, wrap};
 use super::theme;
 use crate::state::transcript::{Entry, Fold, Row, Work};
@@ -11,17 +11,18 @@ use crate::state::transcript::{Entry, Fold, Row, Work};
 const MAX_DETAIL_LINES: usize = 40;
 
 /// Renders one entry of a chat, without the space around it.
-pub(super) fn render(item: &Item, width: usize, is_open: bool) -> Vec<Line<'static>> {
-    match item {
+pub(super) fn render(item: &Item, width: usize, is_open: bool) -> Rendered {
+    let lines = match item {
         Item::User { text, .. } => render_user(text, width),
-        Item::Assistant { text, .. } => markdown::render(text, width),
+        Item::Assistant { text, .. } => return markdown::render(text, width),
         Item::Reasoning { text } => render_reasoning(text, width, is_open),
         Item::Tool(call) => render_tool(call, width, is_open),
         Item::Todos(todos) => todos.iter().map(render_todo).collect(),
         Item::Error { message } => wrap(&[span(printable(message), theme::ERROR)], width),
         Item::Notice { message } => wrap(&[span(printable(message), theme::MUTED)], width),
         Item::Compacted => vec![Line::from(span("Conversation compacted", theme::MUTED))],
-    }
+    };
+    lines.into()
 }
 
 /// Renders the line that stands for what a fold hides.
@@ -144,7 +145,7 @@ fn describe(detail: &ToolDetail, name: &str) -> (String, String) {
 
 fn render_tool(call: &ToolCall, width: usize, is_open: bool) -> Vec<Line<'static>> {
     if let ToolDetail::Plan { text } = &call.detail {
-        return markdown::render(text, width);
+        return markdown::render(text, width).lines;
     }
     let (mark, color) = match call.status {
         ToolStatus::Running => ("◌", theme::WARNING),
@@ -245,6 +246,7 @@ mod tests {
 
     fn text(item: &Item, is_open: bool) -> Vec<String> {
         render(item, 30, is_open)
+            .lines
             .iter()
             .map(|line| line.to_string().trim_end().to_string())
             .collect()
@@ -336,7 +338,7 @@ mod tests {
         ];
         for item in items {
             for is_open in [false, true] {
-                let lines = render(&item, 20, is_open);
+                let lines = render(&item, 20, is_open).lines;
                 assert!(lines.iter().all(|line| line.width() <= 20), "{item:?}");
             }
         }

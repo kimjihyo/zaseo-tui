@@ -133,6 +133,15 @@ impl Zaseo {
         serde_json::from_slice(&mappings.unwrap()).unwrap()
     }
 
+    /// Waits for an escape sequence, which doesn't show on the screen.
+    pub(crate) async fn receive(&self, sequence: &str) {
+        self.wait_until(sequence, |_| {
+            let output = self.output.lock().unwrap();
+            String::from_utf8_lossy(&output).contains(sequence)
+        })
+        .await;
+    }
+
     /// Presses a key by iTerm2's name for it, as iTerm2 would pass it on.
     pub(crate) fn press_in_iterm(&self, name: &str) {
         let mappings = self.iterm_mappings();
@@ -201,6 +210,7 @@ fn command(daemon: &FakeDaemon, directory: &Path, home: &Path) -> CommandBuilder
     command.env("PASEO_HOME", daemon.config().home);
     command.env("SHELL", "/bin/sh");
     command.env("LC_TERMINAL", "iTerm2");
+    command.env("LC_TERMINAL_VERSION", "3.7.9");
     command.env_remove("TMUX");
     for (variable, name) in [
         ("XDG_CONFIG_HOME", "config"),

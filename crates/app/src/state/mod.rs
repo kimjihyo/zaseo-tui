@@ -15,6 +15,7 @@ pub mod overlay;
 pub mod panel;
 pub mod panes;
 pub mod permission;
+pub mod pictures;
 pub mod project;
 pub mod pull_request;
 pub mod root;
