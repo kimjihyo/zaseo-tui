@@ -101,6 +101,10 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut His
         Constraint::Length(1),
     ])
     .areas(area);
+    let composer = footer.union(settings_area);
+    frame
+        .buffer_mut()
+        .set_style(composer, Style::new().bg(theme::COMPOSER));
     app.chats.shown_input = None;
     draw_tabs(app, frame, tabs_area, &chat);
     draw_history(app, frame, history_area, &chat, cache);
@@ -697,7 +701,7 @@ fn draw_input(
     let block = divider(if is_focused {
         theme::BORDER_FOCUSED
     } else {
-        theme::BORDER
+        theme::DISABLED
     });
     let inside = block.inner(area);
     frame.render_widget(block, area);
@@ -711,7 +715,7 @@ fn draw_input(
         ..inside
     };
     if is_empty {
-        let hint = span("Message the agent", theme::DISABLED);
+        let hint = span("Message the agent", theme::MUTED);
         frame.render_widget(Line::from(hint), text_area);
     }
     let first = wrapped.first_row(inside.height);

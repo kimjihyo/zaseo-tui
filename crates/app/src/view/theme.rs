@@ -17,6 +17,8 @@ pub(super) const PICKED: Color = hex(0x0029_7AA0);
 pub(super) const PICKED_TEXT: Color = hex(0x00FF_FFFF);
 pub(super) const PICKED_MUTED: Color = hex(0x00C9_DEE7);
 pub(super) const RAISED: Color = hex(0x0024_2526);
+/// Behind where messages are written, lighter than the messages above it.
+pub(super) const COMPOSER: Color = hex(0x002E_3032);
 /// Behind the heading of a group in a list. Unlike any selection, it is tinted.
 pub(super) const GROUP: Color = hex(0x0022_323C);
 pub(super) const BORDER: Color = hex(0x002A_2B2C);

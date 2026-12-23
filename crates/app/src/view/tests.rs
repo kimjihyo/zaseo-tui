@@ -946,6 +946,21 @@ fn the_workspace_list_shows_the_state_of_the_pull_request() {
 }
 
 #[test]
+fn the_composer_stands_out_from_the_messages() {
+    let mut screen = Screen::new(180, 24);
+    screen.timeline(&conversation());
+    for keys in ["ctrl-a l", "ctrl-a h"] {
+        screen.driver.press(keys);
+        let hint = screen.find("Message the agent");
+        let buffer = screen.terminal.backend().buffer();
+        let background = |row: u16| buffer[(hint.x, row)].bg;
+        assert_eq!(background(hint.y - 2), theme::BACKGROUND, "{keys}");
+        let composer = [hint.y - 1, hint.y, hint.y + 1].map(background);
+        assert_eq!(composer, [theme::COMPOSER; 3], "{keys}");
+    }
+}
+
+#[test]
 fn a_project_stands_out_from_its_workspaces() {
     let mut screen = Screen::new(180, 24);
     let row = screen.find("▾ Project").y;
