@@ -1,6 +1,6 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize as _};
+use ratatui::style::{Style, Stylize as _};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -19,7 +19,8 @@ pub(super) struct List {
 }
 
 /// Draws a list with Vim's relative row numbers. `row` makes only the rows
-/// that show, for the width it is given.
+/// that show, for the width it is given. The background of its line fills the
+/// whole row, unless the row is selected.
 pub(super) fn draw(
     frame: &mut Frame,
     cursor: &mut ListCursor,
@@ -48,17 +49,14 @@ pub(super) fn draw(
             0,
             Span::styled(format!("{number:>3} "), Style::new().fg(number_color)),
         );
-        let background = match (is_selected, is_focused) {
-            (true, true) => theme::SELECTED,
-            (true, false) => theme::SELECTED_UNFOCUSED,
-            (false, _) => Color::Reset,
+        let selection = match is_focused {
+            true => theme::SELECTED,
+            false => theme::SELECTED_UNFOCUSED,
         };
-        let paragraph = if is_selected {
-            Paragraph::new(line).bg(background)
-        } else {
-            Paragraph::new(line)
-        };
-        frame.render_widget(paragraph, area);
+        if is_selected {
+            line.style.bg = Some(selection);
+        }
+        frame.render_widget(line, area);
         hits.push(Hit {
             area,
             target: target(index),

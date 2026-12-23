@@ -1,6 +1,6 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Color;
+use ratatui::style::{Color, Stylize as _};
 use ratatui::text::{Line, Span};
 use zaseo_paseo::{Workspace, WorkspaceStatus};
 
@@ -117,13 +117,15 @@ fn project_line(
     light: Option<Shimmer>,
 ) -> Line<'static> {
     let chevron = if is_folded { "▸ " } else { "▾ " };
-    let name = bold(name.to_string(), theme::MUTED);
     let mut spans = vec![span(chevron, theme::MUTED)];
     match light {
-        Some(light) => spans.extend(light.light(&name.content, MARK_WIDTH, name.style)),
-        None => spans.push(name),
+        Some(light) => {
+            let name = bold(name.to_string(), theme::MUTED);
+            spans.extend(light.light(&name.content, MARK_WIDTH, name.style));
+        }
+        None => spans.push(bold(name.to_string(), theme::TEXT)),
     }
-    Line::from(cut(spans, width))
+    Line::from(cut(spans, width)).bg(theme::GROUP)
 }
 
 /// Lets the end of the selected workspace's row be clicked to archive it.

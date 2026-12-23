@@ -944,3 +944,18 @@ fn the_workspace_list_shows_the_state_of_the_pull_request() {
     assert_eq!(row(json!({"state": "closed"})), "Closed");
     assert_eq!(row(Value::Null), "", "changes alone don't show");
 }
+
+#[test]
+fn a_project_stands_out_from_its_workspaces() {
+    let mut screen = Screen::new(180, 24);
+    let row = screen.find("▾ Project").y;
+    let backgrounds = |screen: &Screen, row: u16| {
+        let buffer = screen.terminal.backend().buffer();
+        [2, 27].map(|column| buffer[(column, row)].bg)
+    };
+    assert_eq!(backgrounds(&screen, row), [theme::GROUP; 2], "all across");
+    assert_ne!(backgrounds(&screen, row + 1), [theme::GROUP; 2]);
+    screen.driver.press("ctrl-a h g g");
+    screen.draw();
+    assert_eq!(backgrounds(&screen, row), [theme::SELECTED; 2]);
+}
