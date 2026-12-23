@@ -31,6 +31,7 @@ pub(super) const ERROR: Color = hex(0x00F1_4C4C);
 pub(super) const WARNING: Color = hex(0x00CC_A700);
 pub(super) const INFO: Color = hex(0x0037_94FF);
 pub(super) const SUCCESS: Color = hex(0x0073_C991);
+pub(super) const MERGED: Color = hex(0x00B1_80D7);
 pub(super) const MODIFIED: Color = hex(0x00E5_BA7D);
 pub(super) const DELETED: Color = hex(0x00F4_8771);
 pub(super) const DIFF_ADDED: Color = hex(0x001A_3A23);

@@ -53,6 +53,23 @@ pub struct GitRuntime {
     pub is_dirty: Option<bool>,
 }
 
+/// The pull request of the branch that a workspace is on.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchPullRequest {
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub is_draft: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForgeRuntime {
+    #[serde(default)]
+    pub pull_request: Option<BranchPullRequest>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct DiffStat {
     pub additions: u64,
@@ -87,6 +104,9 @@ pub struct Workspace {
     pub workspace_kind: WorkspaceKind,
     #[serde(default)]
     pub git_runtime: Option<GitRuntime>,
+    /// Named after GitHub, but other forges come in it too.
+    #[serde(default)]
+    pub github_runtime: Option<ForgeRuntime>,
     /// Set while the daemon is busy archiving it.
     #[serde(default)]
     pub archiving_at: Option<String>,
@@ -105,6 +125,10 @@ impl Workspace {
             .as_deref()
             .filter(|name| !name.is_empty())
             .unwrap_or(&self.project_display_name)
+    }
+
+    pub fn pull_request(&self) -> Option<&BranchPullRequest> {
+        self.github_runtime.as_ref()?.pull_request.as_ref()
     }
 
     pub fn has_uncommitted_changes(&self) -> bool {

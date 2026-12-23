@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use zaseo_paseo::{Workspace, WorkspaceStatus};
 
 use super::list::List;
+use super::pull_request::state_badge;
 use super::shimmer::Shimmer;
 use super::text::{bold, cut, span, spread};
 use super::{draw_button, draw_pane, list, theme};
@@ -161,16 +162,10 @@ fn workspace_line(
     } else {
         span(name, theme::TEXT)
     };
-    let changes = workspace
-        .diff_stat
-        .filter(|stat| stat.additions + stat.deletions > 0)
-        .map(|stat| {
-            vec![
-                span(format!("+{}", stat.additions), theme::SUCCESS),
-                Span::raw(" "),
-                span(format!("-{}", stat.deletions), theme::DELETED),
-            ]
-        });
+    let pull_request = workspace.pull_request().map(|pull_request| {
+        let (state, color) = state_badge(&pull_request.state, pull_request.is_draft);
+        span(state, color)
+    });
     let mut left = vec![span(format!("  {mark} "), color)];
     if let Some(light) = light {
         // All rows share the light, so it crosses the list as one.
@@ -178,5 +173,5 @@ fn workspace_line(
     } else {
         left.push(label);
     }
-    spread(left, changes.unwrap_or_default(), width)
+    spread(left, pull_request.into_iter().collect(), width)
 }

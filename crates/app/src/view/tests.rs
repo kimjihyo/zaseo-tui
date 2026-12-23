@@ -915,3 +915,29 @@ fn a_new_workspace_waits_for_its_first_message() {
     let shown = screen.draw();
     assert!(shown.contains("Creating the workspace…"), "{shown}");
 }
+
+#[test]
+fn the_workspace_list_shows_the_state_of_the_pull_request() {
+    let mut screen = Screen::new(180, 24);
+    let mut row = |pull_request: Value| {
+        let workspace = json!({
+            "id": "alpha", "projectId": "project", "projectDisplayName": "Project",
+            "workspaceDirectory": "/alpha", "name": "alpha",
+            "diffStat": {"additions": 12, "deletions": 3},
+            "githubRuntime": {"pullRequest": pull_request},
+        });
+        let workspace = serde_json::from_value(workspace).unwrap();
+        let changed = PaseoEvent::WorkspaceChanged(workspace);
+        screen.driver.send(Event::Paseo(changed));
+        let shown = screen.draw();
+        let row = shown.lines().find(|line| line.contains("· alpha")).unwrap();
+        let cells = row.split('│').nth(1).unwrap();
+        let end = cells.split("alpha").nth(1).unwrap();
+        end.trim_end_matches('×').trim().to_string()
+    };
+    assert_eq!(row(json!({"state": "open", "isDraft": false})), "Open");
+    assert_eq!(row(json!({"state": "open", "isDraft": true})), "Draft");
+    assert_eq!(row(json!({"state": "merged"})), "Merged");
+    assert_eq!(row(json!({"state": "closed"})), "Closed");
+    assert_eq!(row(Value::Null), "", "changes alone don't show");
+}

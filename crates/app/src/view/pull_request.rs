@@ -1,6 +1,6 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use zaseo_repo::{PullRequest, StackBranch};
@@ -21,18 +21,19 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect) {
     }
 }
 
-fn state_badge(pull_request: &PullRequest) -> (&'static str, ratatui::style::Color) {
-    match pull_request.state.as_str() {
-        "MERGED" => ("Merged", ratatui::style::Color::Rgb(0xB1, 0x80, 0xD7)),
-        "CLOSED" => ("Closed", theme::ERROR),
-        _ if pull_request.is_draft => ("Draft", theme::MUTED),
+/// GitHub writes the state in capitals, and the daemon in small letters.
+pub(super) fn state_badge(state: &str, is_draft: bool) -> (&'static str, Color) {
+    match state.to_ascii_lowercase().as_str() {
+        "merged" => ("Merged", theme::MERGED),
+        "closed" => ("Closed", theme::ERROR),
+        _ if is_draft => ("Draft", theme::MUTED),
         _ => ("Open", theme::SUCCESS),
     }
 }
 
 /// What the list has no room for: the title, checks and review.
 fn summary(pull_request: &PullRequest, width: usize) -> Vec<Line<'static>> {
-    let (state, color) = state_badge(pull_request);
+    let (state, color) = state_badge(&pull_request.state, pull_request.is_draft);
     let title = bold(printable(&pull_request.title), theme::TEXT);
     let mut lines = wrap(&[title], width);
     lines.push(Line::from(cut(
