@@ -935,8 +935,11 @@ fn the_workspace_list_shows_the_state_of_the_pull_request() {
         let end = cells.split("alpha").nth(1).unwrap();
         end.trim_end_matches('×').trim().to_string()
     };
-    assert_eq!(row(json!({"state": "open", "isDraft": false})), "Open");
-    assert_eq!(row(json!({"state": "open", "isDraft": true})), "Draft");
+    assert_eq!(row(json!({"number": 7, "state": "open"})), "#7 Open");
+    assert_eq!(
+        row(json!({"number": 7, "state": "open", "isDraft": true})),
+        "#7 Draft"
+    );
     assert_eq!(row(json!({"state": "merged"})), "Merged");
     assert_eq!(row(json!({"state": "closed"})), "Closed");
     assert_eq!(row(Value::Null), "", "changes alone don't show");

@@ -58,6 +58,8 @@ pub struct GitRuntime {
 #[serde(rename_all = "camelCase")]
 pub struct BranchPullRequest {
     #[serde(default)]
+    pub number: Option<u64>,
+    #[serde(default)]
     pub state: String,
     #[serde(default)]
     pub is_draft: bool,

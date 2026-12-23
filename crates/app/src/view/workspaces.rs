@@ -164,7 +164,11 @@ fn workspace_line(
     };
     let pull_request = workspace.pull_request().map(|pull_request| {
         let (state, color) = state_badge(&pull_request.state, pull_request.is_draft);
-        span(state, color)
+        let number = pull_request.number.map(|number| format!("#{number} "));
+        [
+            span(number.unwrap_or_default(), theme::MUTED),
+            span(state, color),
+        ]
     });
     let mut left = vec![span(format!("  {mark} "), color)];
     if let Some(light) = light {
@@ -173,5 +177,5 @@ fn workspace_line(
     } else {
         left.push(label);
     }
-    spread(left, pull_request.into_iter().collect(), width)
+    spread(left, pull_request.into_iter().flatten().collect(), width)
 }
