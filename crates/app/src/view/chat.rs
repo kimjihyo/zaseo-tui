@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
 use unicode_width::UnicodeWidthStr as _;
@@ -101,10 +101,6 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut His
         Constraint::Length(1),
     ])
     .areas(area);
-    let composer = footer.union(settings_area);
-    frame
-        .buffer_mut()
-        .set_style(composer, Style::new().bg(theme::COMPOSER));
     app.chats.shown_input = None;
     draw_tabs(app, frame, tabs_area, &chat);
     draw_history(app, frame, history_area, &chat, cache);
@@ -656,16 +652,27 @@ fn request_lines(form: &PermissionForm, width: usize, is_active: bool) -> Reques
     RequestLines { lines, choices }
 }
 
-fn divider(color: ratatui::style::Color) -> Block<'static> {
-    Block::new()
+/// Draws a line above what is in an area as wide as the pane, joined to the
+/// pane's border, and returns the space below it.
+fn draw_divider(frame: &mut Frame, area: Rect, color: Color) -> Rect {
+    let block = Block::new()
         .borders(Borders::TOP)
-        .border_style(Style::new().fg(color))
+        .border_style(Style::new().fg(color));
+    let inside = block.inner(area);
+    frame.render_widget(block, area);
+    if !area.is_empty() {
+        let joints = [(area.x.saturating_sub(1), "├"), (area.right(), "┤")];
+        for (column, joint) in joints {
+            if let Some(cell) = frame.buffer_mut().cell_mut((column, area.y)) {
+                cell.set_symbol(joint);
+            }
+        }
+    }
+    inside
 }
 
 fn draw_request(app: &mut App, frame: &mut Frame, area: Rect, request: RequestLines) {
-    let block = divider(theme::WARNING);
-    let inside = block.inner(area);
-    frame.render_widget(block, area);
+    let inside = draw_divider(frame, area, theme::WARNING);
     // Choices matter most when there isn't room for everything.
     let hidden = request
         .lines
@@ -698,13 +705,12 @@ fn draw_input(
     is_empty: bool,
 ) {
     let is_focused = app.panes.focus() == Focus::Composer;
-    let block = divider(if is_focused {
+    let color = if is_focused {
         theme::BORDER_FOCUSED
     } else {
-        theme::DISABLED
-    });
-    let inside = block.inner(area);
-    frame.render_widget(block, area);
+        theme::BORDER
+    };
+    let inside = draw_divider(frame, area, color);
     app.hits.push(Hit {
         area,
         target: HitTarget::Focus(Focus::Composer),
@@ -715,7 +721,7 @@ fn draw_input(
         ..inside
     };
     if is_empty {
-        let hint = span("Message the agent", theme::MUTED);
+        let hint = span("Message the agent", theme::DISABLED);
         frame.render_widget(Line::from(hint), text_area);
     }
     let first = wrapped.first_row(inside.height);

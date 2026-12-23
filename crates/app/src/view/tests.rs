@@ -946,31 +946,26 @@ fn the_workspace_list_shows_the_state_of_the_pull_request() {
 }
 
 #[test]
-fn the_composer_stands_out_from_the_messages() {
+fn the_line_above_the_composer_joins_the_border_of_the_pane() {
     let mut screen = Screen::new(180, 24);
-    screen.timeline(&conversation());
-    for keys in ["ctrl-a l", "ctrl-a h"] {
-        screen.driver.press(keys);
+    let line_colors = |screen: &mut Screen| {
         let hint = screen.find("Message the agent");
         let buffer = screen.terminal.backend().buffer();
-        let background = |row: u16| buffer[(hint.x, row)].bg;
-        assert_eq!(background(hint.y - 2), theme::BACKGROUND, "{keys}");
-        let composer = [hint.y - 1, hint.y, hint.y + 1].map(background);
-        assert_eq!(composer, [theme::COMPOSER; 3], "{keys}");
-    }
+        let row = hint.y - 1;
+        let left = (0..hint.x).rfind(|column| buffer[(*column, row)].symbol() == "├");
+        let left = left.unwrap();
+        let right = (hint.x..180).find(|column| buffer[(*column, row)].symbol() == "┤");
+        let right = right.unwrap();
+        assert!((left + 1..right).all(|column| buffer[(column, row)].symbol() == "─"));
+        [left, hint.x, right].map(|column| buffer[(column, row)].fg)
+    };
+    assert_eq!(line_colors(&mut screen), [theme::BORDER_FOCUSED; 3]);
+    screen.driver.press("ctrl-a h");
+    assert_eq!(line_colors(&mut screen), [theme::BORDER; 3]);
 }
 
 #[test]
-fn a_project_stands_out_from_its_workspaces() {
+fn a_line_runs_from_a_project_to_the_border() {
     let mut screen = Screen::new(180, 24);
-    let row = screen.find("▾ Project").y;
-    let backgrounds = |screen: &Screen, row: u16| {
-        let buffer = screen.terminal.backend().buffer();
-        [2, 27].map(|column| buffer[(column, row)].bg)
-    };
-    assert_eq!(backgrounds(&screen, row), [theme::GROUP; 2], "all across");
-    assert_ne!(backgrounds(&screen, row + 1), [theme::GROUP; 2]);
-    screen.driver.press("ctrl-a h g g");
-    screen.draw();
-    assert_eq!(backgrounds(&screen, row), [theme::SELECTED; 2]);
+    screen.find("▾ Project ───");
 }

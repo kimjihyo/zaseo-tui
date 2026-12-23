@@ -11,7 +11,7 @@ expression: screen.draw()
 │ │   Copy the file's path in the project                                              cmd-alt-C │ │
 │ │   Chat input: Copy the selection                                                       cmd-c │ │
 │ │   Chat history: Copy the last reply                                                        y │ │
-│─│   Git panel: history: Copy the commit's id                                                 y │ │
+├─│   Git panel: history: Copy the commit's id                                                 y │ │
 │ │                                                                                              │ │
 │ └──────────────────────────────────────────────────────────────────────────────────────────────┘ │
 └────────────────────────────────────────┘└────────────────────────────────────────────────────────┘

@@ -3,7 +3,7 @@ source: crates/app/src/view/tests.rs
 expression: screen.draw()
 ---
 ┌ Workspaces ────────── + New ─┐┌ alpha ────────────────────────────────┐┌ Project  Git  PR  Search ────────────┐┌ Editor ───────────────────────────────────────────────┐
-│  1 ▾ Project                 ││ First chat                 + New chat ││  1 ▸ src                             ││ README.md                                             │
+│  1 ▾ Project ────────────────││ First chat                 + New chat ││  1 ▸ src                             ││ README.md                                             │
 │  2   · alpha                ×││ ▌ 테스트를 돌려줘                     ││  1   README.md                       ││1 # Alpha                                              │
 │  1   · beta                  ││                                       ││                                      ││1 한글                                                 │
 │                              ││ ▸ Ran 1 command                       ││                                      ││                                                       │
@@ -29,7 +29,7 @@ expression: screen.draw()
 │                              ││                                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
-│                              ││───────────────────────────────────────││                                      ││                                                       │
+│                              │├───────────────────────────────────────┤│                                      ││                                                       │
 │                              ││ Message the agent                     ││                                      ││                                                       │
 │                              ││ Default model                         ││                                      ││                                                       │
 └──────────────────────────────┘└───────────────────────────────────────┘└──────────────────────────────────────┘└───────────────────────────────────────────────────────┘

@@ -1,6 +1,6 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Stylize as _};
+use ratatui::style::Color;
 use ratatui::text::{Line, Span};
 use zaseo_paseo::{Workspace, WorkspaceStatus};
 
@@ -125,7 +125,11 @@ fn project_line(
         }
         None => spans.push(bold(name.to_string(), theme::TEXT)),
     }
-    Line::from(cut(spans, width)).bg(theme::GROUP)
+    spans.push(Span::raw(" "));
+    let used: usize = spans.iter().map(Span::width).sum();
+    let rule = "─".repeat(width.saturating_sub(used));
+    spans.push(span(rule, theme::BORDER));
+    Line::from(cut(spans, width))
 }
 
 /// Lets the end of the selected workspace's row be clicked to archive it.

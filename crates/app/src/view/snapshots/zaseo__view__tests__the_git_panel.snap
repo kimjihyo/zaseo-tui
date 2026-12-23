@@ -3,7 +3,7 @@ source: crates/app/src/view/tests.rs
 expression: screen.draw()
 ---
 ┌ Workspaces ────────── + New ─┐┌ alpha ────────────────────────────────┐┌ Project  Git  PR  Search ────────────┐┌ Editor ───────────────────────────────────────────────┐
-│  1 ▾ Project                 ││ First chat                 + New chat ││ Changes 3  History                   ││                                                       │
+│  1 ▾ Project ────────────────││ First chat                 + New chat ││ Changes 3  History                   ││                                                       │
 │  2   · alpha                ×││ Loading…                              ││  1 ☐ Tracked 2                       ││                                                       │
 │  1   · beta                  ││                                       ││  1 ☐ changed.rs src/deep            M││                                                       │
 │                              ││                                       ││  2 ☐ gone.rs                        D││                                                       │
@@ -21,7 +21,7 @@ expression: screen.draw()
 │                              ││                                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
-│                              ││───────────────────────────────────────││                                      ││                                                       │
+│                              │├───────────────────────────────────────┤│                                      ││                                                       │
 │                              ││ Message the agent                     ││ ⎇ main                    not pushed ││                                                       │
 │                              ││ Default model                         ││ feat: 새 기능                        ││                                                       │
 └──────────────────────────────┘└───────────────────────────────────────┘└──────────────────────────────────────┘└───────────────────────────────────────────────────────┘
