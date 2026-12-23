@@ -19,8 +19,8 @@ expression: screen.draw()
 │                              ││                                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
 │                              ││                                       ││                                      ││                                                       │
-│                              ││                                       ││                                      ││                                                       │
 │                              ││ ◌ Working…  esc to stop               ││                                      ││                                                       │
+│                              ││                                       ││                                      ││                                                       │
 │                              │├───────────────────────────────────────┤│                                      ││                                                       │
 │                              ││ Message the agent                     ││                                      ││                                                       │
 │                              ││ Default model                         ││                                      ││                                                       │

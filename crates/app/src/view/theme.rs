@@ -18,7 +18,7 @@ pub(super) const PICKED_TEXT: Color = hex(0x00FF_FFFF);
 pub(super) const PICKED_MUTED: Color = hex(0x00C9_DEE7);
 pub(super) const RAISED: Color = hex(0x0024_2526);
 /// Lighter than in VS Code, where nothing but this sets the panes apart.
-pub(super) const BORDER: Color = hex(0x003A_3B3C);
+pub(super) const BORDER: Color = hex(0x004E_4F50);
 pub(super) const BORDER_FOCUSED: Color = hex(0x0039_94BC);
 pub(super) const TEXT: Color = hex(0x00BF_BFBF);
 pub(super) const MUTED: Color = hex(0x008C_8C8C);

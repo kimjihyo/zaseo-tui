@@ -34,6 +34,7 @@ const NEW_CHAT: &str = " + New chat ";
 const MIN_HISTORY: u16 = 3;
 /// A blank row and the text, which stay however far the history is scrolled.
 const WORKING_ROWS: u16 = 2;
+const GAP_ABOVE_FOOTER: u16 = 1;
 
 /// What runs along the lines of an open fold.
 const RAIL: &str = "│ ";
@@ -93,10 +94,18 @@ pub(super) fn draw(app: &mut App, frame: &mut Frame, area: Rect, cache: &mut His
     let footer_height = u16::try_from(request_height + input_height).unwrap_or(u16::MAX);
 
     let is_working = app.chats.is_working(&chat);
-    let [tabs_area, history_area, working_area, footer, settings_area] = Layout::vertical([
+    let [
+        tabs_area,
+        history_area,
+        working_area,
+        _,
+        footer,
+        settings_area,
+    ] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(MIN_HISTORY),
         Constraint::Length(if is_working { WORKING_ROWS } else { 0 }),
+        Constraint::Length(GAP_ABOVE_FOOTER),
         Constraint::Max(footer_height),
         Constraint::Length(1),
     ])
